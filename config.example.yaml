@@ -1,0 +1,89 @@
+# clickview configuration
+#
+# Any ${VAR} is expanded from the environment, so secrets can stay out of
+# this file:  CH_PROD_PASSWORD=... clickview run -c config.yaml
+
+# Default 127.0.0.1:8080 (this machine only). Listening on any other
+# address (":8080", "0.0.0.0:8080") requires the auth: block below.
+listen: "127.0.0.1:8080"
+
+# clickview login (HTTP basic auth), one entry per person. Roles:
+#   viewer   - SELECT / SHOW / DESCRIBE / EXPLAIN only, always sent with readonly=2
+#   operator - viewer + KILL QUERY / MUTATION, SYSTEM FLUSH LOGS, SYSTEM DROP … CACHE,
+#              SYSTEM SYNC / RESTART REPLICA, SYSTEM START …, CHECK TABLE
+#   admin    - everything the cluster's ClickHouse account allows
+# Passwords need 12+ characters. See SETUP.md for matching ClickHouse grants.
+# /healthz always stays open; /metrics too unless protect_metrics is true.
+# auth:
+#   users:
+#     - username: carol
+#       password_file: /etc/clickview/users/carol   # one line; or password: ${CAROL_PASSWORD}
+#       role: admin
+#     - username: alice
+#       password: ${ALICE_PASSWORD}
+#       role: operator
+#   protect_metrics: false
+
+# Only if a reverse proxy in front of clickview already logs people in:
+# insecure_allow_no_auth: true
+
+# server:
+#   tls_cert_file: /etc/clickview/tls.crt     # serve HTTPS directly
+#   tls_key_file: /etc/clickview/tls.key
+#   allowed_hosts: [clickview.example.com]    # Host names browsers use; default: any
+#                                           # (localhost only when listening on 127.0.0.1)
+#   max_body_mb: 10                         # largest SQL text accepted from the browser
+
+queries:
+  # Default auto-refresh interval of the Running queries page (changeable in the UI).
+  refresh_interval: 5s
+
+# Default auto-refresh of the Nodes, Parts and Merges pages (changeable in the UI).
+# Allowed: off, 5s, 10s, 30s, 60s, 5m. Default: off.
+refresh:
+  nodes: off
+  parts: off
+  merges: 10s
+
+console:
+  max_rows: 10000            # results are cut here (result_overflow_mode=break)
+  max_execution_time: 5m     # console statements are stopped after this
+
+metrics:
+  enabled: true
+  # How often every cluster is polled for /metrics. Scrapes never hit ClickHouse.
+  interval: 30s
+  # Queries running longer than this count in clickview_queries_long_running.
+  long_query_threshold: 1m
+  # Unfinished mutations older than this count in clickview_mutations_stuck.
+  stuck_mutation_after: 1h
+  # system.metrics / events / asynchronous_metrics are NOT repeated: enable
+  # ClickHouse's own <prometheus> endpoint for those (see README).
+
+clusters:
+  - name: prod
+    description: Production analytics
+    # HTTP interface of one or more nodes; tried in turn, failover on connection errors.
+    urls:
+      - https://ch-prod-1.example.com:8443
+      - https://ch-prod-2.example.com:8443
+    username: clickview                  # a dedicated account, see SETUP.md
+    password: ${CH_PROD_PASSWORD}      # or password_file: /etc/clickview/prod.password
+    # The <remote_servers> cluster used to read every node with
+    # clusterAllReplicas(). Default: detected (the largest cluster that
+    # contains the connected node). "-" means: only the connected node.
+    remote_cluster: prod
+    tls:
+      ca_file: /etc/clickview/prod-ca.pem
+    timeout: 60s
+
+  - name: reporting
+    description: Reporting replica (read-only for safety)
+    urls: [https://ch-reporting.example.com:8443]
+    username: clickview_ro
+    password_file: /etc/clickview/reporting.password
+    read_only: true                    # only SELECT/SHOW/DESCRIBE/EXPLAIN, whatever the role
+
+  - name: local
+    urls: [http://localhost:8123]
+    username: default

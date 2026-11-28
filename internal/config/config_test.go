@@ -1,0 +1,105 @@
+package config
+
+import (
+	"os"
+	"strings"
+	"testing"
+	"time"
+)
+
+const base = "clusters:\n  - name: a\n    urls: [http://localhost:8123]\n"
+
+func TestRefreshDefaultsOff(t *testing.T) {
+	c, err := Parse([]byte(base))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Refresh.Nodes.Duration != 0 || c.Refresh.Parts.Duration != 0 {
+		t.Fatalf("want off by default, got %v / %v", c.Refresh.Nodes, c.Refresh.Parts)
+	}
+}
+
+func TestRefreshValues(t *testing.T) {
+	for in, want := range map[string]time.Duration{"off": 0, "5s": 5 * time.Second, "10s": 10 * time.Second, "30s": 30 * time.Second, "60s": time.Minute, "1m": time.Minute, "5m": 5 * time.Minute} {
+		c, err := Parse([]byte("refresh:\n  nodes: " + in + "\n  parts: " + in + "\n" + base))
+		if err != nil {
+			t.Fatalf("%s: %v", in, err)
+		}
+		if c.Refresh.Nodes.Duration != want || c.Refresh.Parts.Duration != want {
+			t.Fatalf("%s: got %v / %v, want %v", in, c.Refresh.Nodes, c.Refresh.Parts, want)
+		}
+	}
+}
+
+func TestRefreshRejectsOtherValues(t *testing.T) {
+	for _, in := range []string{"7s", "2m", "soon"} {
+		_, err := Parse([]byte("refresh:\n  nodes: " + in + "\n" + base))
+		if err == nil || !strings.Contains(err.Error(), "5m") {
+			t.Fatalf("%s: want an error listing the allowed values, got %v", in, err)
+		}
+	}
+}
+
+func TestSecureDefaults(t *testing.T) {
+	c, err := Parse([]byte(base))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Listen != "127.0.0.1:8080" {
+		t.Fatalf("default listen should be loopback, got %q", c.Listen)
+	}
+	if err := c.CheckExposure(); err != nil {
+		t.Fatalf("loopback without auth is fine: %v", err)
+	}
+	c.Listen = ":8080"
+	if err := c.CheckExposure(); err == nil {
+		t.Fatal("all interfaces without auth must be refused")
+	}
+	c.InsecureAllowNoAuth = true
+	if err := c.CheckExposure(); err != nil {
+		t.Fatalf("explicit opt-out: %v", err)
+	}
+}
+
+func TestConfigTypoIsAnError(t *testing.T) {
+	if _, err := Parse([]byte("auht:\n  username: a\n" + base)); err == nil {
+		t.Fatal("a misspelled auth block must not be silently ignored")
+	}
+}
+
+func TestAuthUsers(t *testing.T) {
+	dir := t.TempDir()
+	pw := dir + "/pw"
+	if err := os.WriteFile(pw, []byte("from-a-file-123\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Parse([]byte("auth:\n  users:\n    - {username: a, password_file: " + pw + ", role: operator}\n    - {username: b, password: long-enough-pass}\n" + base))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Auth.Users[0].Password != "from-a-file-123" || c.Auth.Users[1].Role != RoleViewer {
+		t.Fatalf("got %+v", c.Auth.Users)
+	}
+	// Old single-user form becomes an admin.
+	c, err = Parse([]byte("auth:\n  username: x\n  password: long-enough-pass\n" + base))
+	if err != nil || c.Auth.Users[0].Role != RoleAdmin {
+		t.Fatalf("legacy auth: %v %+v", err, c.Auth)
+	}
+	for _, bad := range []string{
+		"auth:\n  users:\n    - {username: a, password: short}\n",
+		"auth:\n  users:\n    - {username: a, password: long-enough-pass, role: root}\n",
+		"auth:\n  users:\n    - {username: a, password: long-enough-pass}\n    - {username: a, password: long-enough-pass}\n",
+	} {
+		if _, err := Parse([]byte(bad + base)); err == nil {
+			t.Errorf("should be rejected:\n%s", bad)
+		}
+	}
+}
+
+func TestClusterURLChecks(t *testing.T) {
+	for _, u := range []string{"http://user:pw@localhost:8123", "localhost:8123", "ftp://x"} {
+		if _, err := Parse([]byte("clusters:\n  - name: a\n    urls: [\"" + u + "\"]\n")); err == nil {
+			t.Errorf("url %q should be rejected", u)
+		}
+	}
+}

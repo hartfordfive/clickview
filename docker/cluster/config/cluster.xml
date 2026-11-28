@@ -1,0 +1,33 @@
+<!-- Shared by both nodes: the cluster, Keeper, and distributed DDL. -->
+<clickhouse>
+    <remote_servers>
+        <lab>
+            <!-- Inter-server queries (clusterAllReplicas, Distributed tables) run as
+                 the user who sent the query, authenticated by this shared secret. -->
+            <secret>change-this-shared-secret</secret>
+            <shard>
+                <internal_replication>true</internal_replication>
+                <replica><host>ch1</host><port>9000</port></replica>
+                <replica><host>ch2</host><port>9000</port></replica>
+            </shard>
+        </lab>
+    </remote_servers>
+
+    <zookeeper>
+        <node><host>keeper</host><port>9181</port></node>
+    </zookeeper>
+
+    <!-- CREATE/ALTER/DROP … ON CLUSTER 'lab' -->
+    <distributed_ddl>
+        <path>/clickhouse/task_queue/ddl</path>
+    </distributed_ddl>
+
+    <!-- Prometheus endpoint (http://ch1:9363/metrics inside the network). -->
+    <prometheus>
+        <endpoint>/metrics</endpoint>
+        <port>9363</port>
+        <metrics>true</metrics>
+        <events>true</events>
+        <asynchronous_metrics>true</asynchronous_metrics>
+    </prometheus>
+</clickhouse>

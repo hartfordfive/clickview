@@ -1,0 +1,19 @@
+# Demo config for the local 4-node cluster started by `make demo-cluster`
+# (2 shards x 2 replicas on 127.0.0.1, see scripts/demo-cluster.sh).
+# Your own clusters go in config.yaml, which git ignores.
+listen: "127.0.0.1:8090"
+queries:
+  refresh_interval: 5s
+metrics:
+  interval: 15s
+clusters:
+  - name: demo
+    description: Local demo (2 shards × 2 replicas)
+    urls: [http://127.0.0.1:18121, http://127.0.0.1:18122]
+    username: default
+  - name: demo-readonly
+    description: Same cluster, read-only viewer account
+    urls: [http://127.0.0.1:18123]
+    username: clickview_viewer
+    password: viewer-password-demo   # demo-only account created by scripts/demo-cluster.sh
+    read_only: true

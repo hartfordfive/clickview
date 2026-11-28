@@ -1,0 +1,12 @@
+<!-- What is specific to ch1: its name, and the macros used in
+     ReplicatedMergeTree('/clickhouse/tables/{shard}/…', '{replica}'). -->
+<clickhouse>
+    <display_name>ch1</display_name>
+    <!-- Address the other replica uses to fetch parts from this node. -->
+    <interserver_http_host>ch1</interserver_http_host>
+    <macros>
+        <cluster>lab</cluster>
+        <shard>01</shard>
+        <replica>ch1</replica>
+    </macros>
+</clickhouse>

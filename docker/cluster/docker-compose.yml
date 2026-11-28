@@ -1,0 +1,57 @@
+# A two-node ClickHouse cluster (1 shard × 2 replicas) plus one ClickHouse
+# Keeper, for trying clickview. See docs/demo-cluster.md.
+#
+#   CLICKHOUSE_PASSWORD=changeme docker compose up -d
+#
+# Data lives on the host under ${CH_DATA} (default /Users/alain/apps/clickhouse/cluster).
+name: ch-lab
+
+x-clickhouse: &clickhouse
+  image: clickhouse/clickhouse-server:${CH_VERSION:-26.11.4.11}
+  depends_on: [keeper]
+  ulimits:
+    nofile: { soft: 262144, hard: 262144 }
+  environment:
+    # Password of the "default" user, and let it manage users and roles.
+    CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-changeme}
+    CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
+  healthcheck:
+    test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8123/ping"]
+    interval: 5s
+    retries: 20
+
+services:
+  keeper:
+    image: clickhouse/clickhouse-server:${CH_VERSION:-26.11.4.11}
+    container_name: ch-lab-keeper
+    hostname: keeper
+    entrypoint: ["/usr/bin/clickhouse-keeper", "--config-file=/etc/clickhouse-keeper/keeper_config.xml"]
+    volumes:
+      - ./keeper/keeper_config.xml:/etc/clickhouse-keeper/keeper_config.xml:ro
+      - ${CH_DATA:-/Users/alain/apps/clickhouse/cluster}/keeper:/var/lib/clickhouse-keeper
+
+  ch1:
+    <<: *clickhouse
+    container_name: ch-lab-1
+    hostname: ch1
+    ports:
+      - "8124:8123"   # HTTP (clickview, curl)
+      - "9001:9000"   # native protocol (clickhouse client)
+    volumes:
+      - ./config/cluster.xml:/etc/clickhouse-server/config.d/cluster.xml:ro
+      - ./config/node-ch1.xml:/etc/clickhouse-server/config.d/node.xml:ro
+      - ${CH_DATA:-/Users/alain/apps/clickhouse/cluster}/ch1/data:/var/lib/clickhouse
+      - ${CH_DATA:-/Users/alain/apps/clickhouse/cluster}/ch1/logs:/var/log/clickhouse-server
+
+  ch2:
+    <<: *clickhouse
+    container_name: ch-lab-2
+    hostname: ch2
+    ports:
+      - "8125:8123"
+      - "9002:9000"
+    volumes:
+      - ./config/cluster.xml:/etc/clickhouse-server/config.d/cluster.xml:ro
+      - ./config/node-ch2.xml:/etc/clickhouse-server/config.d/node.xml:ro
+      - ${CH_DATA:-/Users/alain/apps/clickhouse/cluster}/ch2/data:/var/lib/clickhouse
+      - ${CH_DATA:-/Users/alain/apps/clickhouse/cluster}/ch2/logs:/var/log/clickhouse-server

@@ -1,0 +1,65 @@
+# ---- Build output
+/bin/
+/dist/
+/clickview
+/chadmin
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+__debug_bin*
+
+# ---- Go test, coverage and profiling
+*.test
+*.out
+coverage.*
+*.coverprofile
+*.prof
+/vendor/
+go.work
+go.work.sum
+
+# ---- Local config and secrets (never commit real cluster details or credentials)
+# Real configs go in config.yaml / config.*.yaml. Only the example and the
+# demo config (local demo cluster, no real secrets) are tracked.
+config*.yaml
+config*.yml
+!config.example.yaml
+!config.demo.yaml
+.env
+.env.*
+.envrc
+*.password
+*.pem
+*.key
+*.crt
+*.p12
+secrets/
+# Settings exported from the UI (Settings → Export)
+clickview-settings-*.json
+chadmin-settings-*.json
+
+# ---- Local demo cluster and Docker lab data
+/.demo/
+/docker/cluster/data/
+
+# ---- Logs and temp files
+*.log
+/tmp/
+
+# ---- Screenshot tooling (docs/screenshots stays tracked)
+node_modules/
+
+# ---- Editors and OS files
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.history/
+.DS_Store
+Thumbs.db
+
+# ---- Local Claude Code settings
+.claude/settings.local.json

@@ -1,0 +1,87 @@
+.PHONY: build test run version demo demo-cluster demo-stop populate otel-logs ttl-demo load screenshots docker clean release
+
+BIN := bin/clickview
+
+VERSION    := $(shell cat VERSION.txt)
+COMMIT     := $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
+DIRTY      := $(shell git rev-parse --git-dir >/dev/null 2>&1 && git rev-parse HEAD >/dev/null 2>&1 && { git diff --quiet HEAD || echo -dirty; })
+BUILD_DATE := $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
+LDFLAGS    := -s -w -X main.commit=$(COMMIT)$(DIRTY) -X main.buildDate=$(BUILD_DATE)
+
+build:
+	go build -ldflags "$(LDFLAGS)" -o $(BIN) .
+
+test:
+	go vet ./...
+	go test ./...
+	node --check web/static/app.js
+
+version:
+	@echo $(VERSION) $(COMMIT)$(DIRTY)
+
+run: build
+	./$(BIN) run -c config.yaml
+
+# A local 4-node ClickHouse cluster (2 shards x 2 replicas + Keeper) using
+# only the `clickhouse` binary, with demo data. Data lives in ./.demo.
+demo-cluster:
+	scripts/demo-cluster.sh start
+	scripts/populate.sh -n 400000
+
+demo-stop:
+	scripts/demo-cluster.sh stop
+
+# The demo cluster + some live query load + clickview on http://127.0.0.1:8090
+demo: build demo-cluster
+	scripts/load.sh & ./$(BIN) run -c config.demo.yaml; kill %1 2>/dev/null || true
+
+# Fill test tables on a real cluster (bash + curl only).
+#   make populate CH_URL=https://ch1:8443 CH_USER=admin CH_PASSWORD=... CLUSTER=prod ARGS="-n 5000000"
+populate:
+	scripts/populate.sh $(ARGS)
+
+# OpenTelemetry logs test table (otel.otel_logs) with generated data.
+#   make otel-logs ARGS="-n 50m -d 14"        (see scripts/otel-logs.sh -h)
+otel-logs:
+	scripts/otel-logs.sh $(ARGS)
+
+# TTL situations on the demo cluster, for the TTL page.
+ttl-demo:
+	scripts/ttl-demo.sh
+
+# Keep a few long queries, inserts and a mutation running (for the Queries page).
+load:
+	scripts/load.sh
+
+# Needs `make demo` running in another terminal and Chrome installed.
+screenshots:
+	scripts/screenshots.sh http://127.0.0.1:8090 docs/screenshots
+
+docker:
+	docker build --build-arg COMMIT=$(COMMIT)$(DIRTY) --build-arg BUILD_DATE=$(BUILD_DATE) \
+		-t clickview:$(VERSION) -t clickview:latest .
+
+# Cross-compile for the popular OS/CPU combos and package each one as
+#   dist/clickview-<version>-<os>-<arch>.tgz
+PLATFORMS ?= linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64
+RELEASE_FILES := config.example.yaml README.md SETUP.md VERSION.txt LICENSE
+
+release:
+	@rm -rf dist && mkdir -p dist
+	@for p in $(PLATFORMS); do \
+		os=$${p%/*}; arch=$${p#*/}; ext=; \
+		[ "$$os" = windows ] && ext=.exe; \
+		name=clickview-$(VERSION)-$$os-$$arch; \
+		echo "building $$name.tgz"; \
+		mkdir -p dist/$$name || exit 1; \
+		CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go build -trimpath -ldflags "$(LDFLAGS)" \
+			-o dist/$$name/clickview$$ext . || exit 1; \
+		cp $(RELEASE_FILES) dist/$$name/ || exit 1; \
+		COPYFILE_DISABLE=1 tar -C dist -czf dist/$$name.tgz $$name || exit 1; \
+		rm -r dist/$$name; \
+	done
+	@cd dist && { command -v sha256sum >/dev/null && sha256sum *.tgz || shasum -a 256 *.tgz; } > SHA256SUMS
+	@ls -lh dist
+
+clean:
+	rm -rf bin dist
