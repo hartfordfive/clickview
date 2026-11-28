@@ -1,4 +1,4 @@
-.PHONY: build test run version demo demo-cluster demo-stop populate otel-logs ttl-demo load screenshots docker clean release
+.PHONY: build test run version demo demo-cluster demo-stop populate otel-logs ttl-demo load screenshots site site-preview site-publish docker clean release
 
 BIN := bin/clickview
 
@@ -56,6 +56,30 @@ load:
 # Needs `make demo` running in another terminal and Chrome installed.
 screenshots:
 	scripts/screenshots.sh http://127.0.0.1:8090 docs/screenshots
+
+# ---- Product site (site/), deployed to GitHub Pages by .github/workflows/pages.yml
+SITE_PORT ?= 8000
+PAGES_URL := https://hartfordfive.github.io/clickview/
+
+# Copy the current UI screenshots into the site (the Pages workflow does the same).
+site:
+	@cp docs/screenshots/*.png site/assets/screens/
+	@echo "site/ ready ($$(ls site/assets/screens | wc -l | tr -d ' ') screenshots)"
+
+# Preview the site on http://localhost:8000 (SITE_PORT=9000 to change).
+site-preview: site
+	@echo "site on http://localhost:$(SITE_PORT)  (Ctrl+C to stop)"
+	python3 -m http.server $(SITE_PORT) --bind 127.0.0.1 --directory site
+
+# Deploy what is on origin/main right now. Pushing changes under site/ or
+# docs/screenshots/ to main also deploys on its own. Needs the GitHub CLI (gh).
+site-publish:
+	@command -v gh >/dev/null || { echo "needs the GitHub CLI: brew install gh && gh auth login"; exit 1; }
+	@git diff --quiet HEAD -- site docs/screenshots .github || echo "warning: uncommitted changes in site/ won't be published (commit and push first)"
+	@git fetch -q origin main && [ -z "$$(git log --oneline origin/main..HEAD)" ] || echo "warning: local commits not on origin/main won't be published (git push first)"
+	gh workflow run pages.yml --ref main
+	@sleep 3; gh run list --workflow pages.yml --limit 1
+	@echo "follow it with: gh run watch   site: $(PAGES_URL)"
 
 docker:
 	docker build --build-arg COMMIT=$(COMMIT)$(DIRTY) --build-arg BUILD_DATE=$(BUILD_DATE) \

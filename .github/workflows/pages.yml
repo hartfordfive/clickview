@@ -1,0 +1,47 @@
+# Publishes site/ to GitHub Pages: https://hartfordfive.github.io/clickview/
+# Runs on every push to main that touches the site or the screenshots,
+# and on demand (Actions tab → Run workflow, or `make site-publish`).
+# One-time setup: Settings → Pages → Source: GitHub Actions.
+name: Deploy site to Pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "site/**"
+      - "docs/screenshots/**"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # _site = the site without its .md docs, plus the latest UI screenshots.
+      - name: Assemble site
+        run: |
+          mkdir _site
+          rsync -a --exclude '*.md' site/ _site/
+          cp docs/screenshots/*.png _site/assets/screens/
+          touch _site/.nojekyll
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4
