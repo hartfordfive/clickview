@@ -1,0 +1,596 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>clickview · See and manage your ClickHouse cluster</title>
+  <meta name="description" content="clickview is a single Go binary with a built-in web UI for observing and managing ClickHouse clusters: health checks, a live query tree with Kill, TTL audit, Explore, query log patterns, SQL console and Prometheus metrics.">
+  <meta name="theme-color" content="#0d0f14">
+  <meta property="og:title" content="clickview: the ClickHouse cluster console in one binary">
+  <meta property="og:description" content="Health checks, live query tree with Kill, TTL audit, Explore, SQL console and Prometheus metrics. One Go binary, no agents.">
+  <meta property="og:type" content="website">
+  <meta property="og:image" content="assets/screens/07-queries.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/style.css">
+  <script>try{var t=localStorage.getItem('cv-theme');if(t)document.documentElement.dataset.theme=t;}catch(e){}</script>
+</head>
+<body>
+
+<!-- ───────────────────────── NAV ───────────────────────── -->
+<header class="nav" id="nav">
+  <div class="wrap">
+    <a class="brand" href="#top" aria-label="clickview home">
+      <svg viewBox="0 0 32 32" width="28" height="28" aria-hidden="true"><rect width="32" height="32" rx="8" fill="currentColor"/><path d="M9 23V12M14 23V8M19 23v-7M24 23V10" stroke="#0d0f14" stroke-width="3" stroke-linecap="round"/></svg>
+      clickview
+    </a>
+    <nav class="nav-links" aria-label="Sections">
+      <a href="#how">How it works</a>
+      <a href="#features">Features</a>
+      <a href="#tour">Tour</a>
+      <a href="#safety">Roles &amp; safety</a>
+      <a href="#install">Install</a>
+    </nav>
+    <div class="nav-right">
+      <button class="icon-btn" id="theme" type="button" aria-label="Switch light or dark theme">
+        <svg class="theme-moon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+        <svg class="theme-sun" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4.5"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+      </button>
+      <a class="btn small" href="https://github.com/hartfordfive/clickview">
+        <svg width="17" height="17" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
+        <span class="github-label">GitHub</span>
+      </a>
+    </div>
+  </div>
+</header>
+
+<main id="top">
+
+<!-- ───────────────────────── HERO ───────────────────────── -->
+<section class="hero">
+  <div class="wrap hero-grid">
+    <div>
+      <div class="pill-row">
+        <span class="pill"><span class="dot"></span>v0.1.0</span>
+        <span class="pill">single Go binary</span>
+        <span class="pill">Apache 2.0</span>
+      </div>
+      <h1>Your whole ClickHouse cluster, <span class="hl">at a glance<svg viewBox="0 0 200 12" preserveAspectRatio="none" aria-hidden="true"><path d="M2 9C50 3 140 2 198 7" stroke="currentColor" stroke-width="3" fill="none" stroke-linecap="round" opacity=".55"/></svg></span>.</h1>
+      <p class="lede">
+        <strong>clickview</strong> is a small web console for observing and managing ClickHouse.
+        See health, topology and every running query as a tree across shards, audit TTLs,
+        explore rows, and kill what misbehaves. One binary, one YAML file, nothing to install on your nodes.
+      </p>
+      <div class="cta-row">
+        <a class="btn primary" href="#install">
+          Get started
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+        </a>
+        <a class="btn" href="#tour">Take the tour</a>
+      </div>
+      <div class="term hero-term">
+        <div class="term-bar"><i></i><i></i><i></i><span>try it in 30 seconds</span><button class="copy" data-copy="hero-cmd">copy</button></div>
+<pre id="hero-cmd"><span class="c-dim"># a local 4-node cluster, only needs the clickhouse binary</span>
+<span class="c-amb">$</span> git clone https://github.com/hartfordfive/clickview && cd clickview
+<span class="c-amb">$</span> make demo
+<span class="c-grn">✓</span> clickview on <span class="c-blu">http://127.0.0.1:8090</span></pre>
+      </div>
+    </div>
+
+    <div class="hero-visual">
+      <div class="browser">
+        <div class="browser-bar"><i></i><i></i><i></i><span class="url">127.0.0.1:8090/#/demo/queries</span></div>
+        <img src="assets/screens/07-queries.png" width="1500" height="800" alt="clickview Running queries page: a distributed SELECT shown as a tree with its sub-query on another shard, with Kill buttons">
+      </div>
+      <div class="float-card kill">
+        <div class="k">kill sent</div>
+        KILL QUERY WHERE query_id = '<span style="color:var(--amber)">A</span>'
+      </div>
+      <div class="float-card health">
+        <div><div class="k">health · every 30s</div><b>demo</b> · 2 shards · 4 nodes</div>
+        <div class="badges"><span class="badge g">nodes</span><span class="badge y">parts</span><span class="badge r">mutation</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ───────────────────────── PROOF STRIP ───────────────────────── -->
+<section class="strip">
+  <div class="wrap">
+    <div class="strip-grid reveal">
+      <div><b>1</b><span>binary with the UI embedded</span></div>
+      <div><b>0</b><span>agents on your ClickHouse nodes</span></div>
+      <div><b>14</b><span>pages, from Overview to Backups</span></div>
+      <div><b>3</b><span>roles: viewer, operator, admin</span></div>
+      <div><b>6</b><span>platforms: Linux, macOS, Windows</span></div>
+    </div>
+  </div>
+</section>
+
+<!-- ───────────────────────── HOW IT WORKS ───────────────────────── -->
+<section class="section" id="how">
+  <div class="wrap">
+    <div class="section-head reveal">
+      <span class="eyebrow">How it fits together</span>
+      <h2>The browser never talks to ClickHouse. clickview does.</h2>
+      <p>Every page is built from ordinary <code>system.*</code> tables. clickview asks one node, and that node fans out to the
+        whole cluster with <code>clusterAllReplicas()</code>. Your credentials stay on the server.</p>
+    </div>
+
+    <div class="arch reveal">
+      <svg viewBox="0 0 1120 360" role="img" aria-labelledby="arch-t">
+        <title id="arch-t">Architecture: the browser and Prometheus talk to clickview, which queries one ClickHouse node that reads every node of the cluster</title>
+        <defs>
+          <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--muted)"/></marker>
+          <marker id="aha" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--amber)"/></marker>
+        </defs>
+
+        <!-- browser -->
+        <rect class="box" x="10" y="52" width="190" height="118" rx="12"/>
+        <text class="t-title" x="30" y="86">Browser</text>
+        <text class="t-sub" x="30" y="110">plain JS UI</text>
+        <text class="t-sub" x="30" y="130">no framework,</text>
+        <text class="t-sub" x="30" y="150">no build step</text>
+
+        <!-- prometheus -->
+        <rect class="box" x="10" y="216" width="190" height="98" rx="12"/>
+        <text class="t-title" x="30" y="250">Prometheus</text>
+        <text class="t-sub" x="30" y="274">scrapes /metrics</text>
+        <text class="t-sub" x="30" y="294">every 15–60s</text>
+
+        <!-- clickview -->
+        <rect class="box-amb" x="300" y="22" width="350" height="316" rx="16"/>
+        <text class="t-title" x="324" y="58" style="font-size:18px">clickview</text>
+        <text class="t-amb" x="324" y="80">one Go binary · :8080</text>
+        <g>
+          <rect class="box" x="324" y="98" width="302" height="36" rx="8"/><text class="t-sub" x="340" y="121" style="fill:var(--text)">① role check · sqlguard classifier</text>
+          <rect class="box" x="324" y="142" width="302" height="36" rx="8"/><text class="t-sub" x="340" y="165" style="fill:var(--text)">② reads sent with readonly=2</text>
+          <rect class="box" x="324" y="186" width="302" height="36" rx="8"/><text class="t-sub" x="340" y="209" style="fill:var(--text)">③ query tree · kill · audit log</text>
+          <rect class="box" x="324" y="230" width="302" height="36" rx="8"/><text class="t-sub" x="340" y="253" style="fill:var(--text)">④ background poller → cached snapshot</text>
+          <rect class="box" x="324" y="274" width="302" height="36" rx="8"/><text class="t-sub" x="340" y="297" style="fill:var(--text)">⑤ UI embedded with go:embed</text>
+        </g>
+
+        <!-- any node -->
+        <rect class="box" x="740" y="118" width="150" height="112" rx="12"/>
+        <text class="t-title" x="760" y="152">ch-1</text>
+        <text class="t-sub" x="760" y="176">any node</text>
+        <text class="t-sub" x="760" y="196">HTTP 8123 / 8443</text>
+        <text class="t-sub" x="760" y="216">one statement</text>
+
+        <!-- cluster grid -->
+        <text class="t-sub" x="950" y="56">shard 1</text>
+        <rect class="box" x="950" y="66" width="72" height="48" rx="9"/><text class="t-sub" x="963" y="95" style="fill:var(--text)">ch-1</text>
+        <rect class="box" x="1032" y="66" width="72" height="48" rx="9"/><text class="t-sub" x="1045" y="95" style="fill:var(--text)">ch-2</text>
+        <text class="t-sub" x="950" y="248">shard 2</text>
+        <rect class="box" x="950" y="258" width="72" height="48" rx="9"/><text class="t-sub" x="963" y="287" style="fill:var(--text)">ch-3</text>
+        <rect class="box" x="1032" y="258" width="72" height="48" rx="9"/><text class="t-sub" x="1045" y="287" style="fill:var(--text)">ch-4</text>
+        <text class="t-amb" x="950" y="170">clusterAllReplicas(</text>
+        <text class="t-amb" x="950" y="188">  'prod', system.X)</text>
+
+        <!-- wires -->
+        <path id="w1" class="wire-amb" d="M200 98 H300" marker-end="url(#aha)"/>
+        <path class="wire" d="M300 128 H200" marker-end="url(#ah)"/>
+        <text class="t-sub" x="212" y="88" style="font-size:11px">POST /api/…</text>
+        <text class="t-sub" x="222" y="146" style="font-size:11px">JSON</text>
+
+        <path id="w2" class="wire" d="M200 264 H300" marker-end="url(#ah)"/>
+        <text class="t-sub" x="214" y="254" style="font-size:11px">GET /metrics</text>
+
+        <path id="w3" class="wire-amb" d="M650 160 H740" marker-end="url(#aha)"/>
+        <text class="t-sub" x="668" y="150" style="font-size:11px">SQL, JSON</text>
+
+        <path id="w4" class="wire-amb" d="M890 160 C920 160 920 90 948 90" marker-end="url(#aha)"/>
+        <path id="w5" class="wire-amb" d="M890 190 C920 190 920 282 948 282" marker-end="url(#aha)"/>
+
+        <!-- packets -->
+        <g class="anim">
+          <circle class="packet" r="4"><animateMotion dur="2.4s" repeatCount="indefinite"><mpath href="#w1"/></animateMotion></circle>
+          <circle class="packet" r="4"><animateMotion dur="2.4s" begin=".6s" repeatCount="indefinite"><mpath href="#w3"/></animateMotion></circle>
+          <circle class="packet" r="4"><animateMotion dur="2.4s" begin="1.2s" repeatCount="indefinite"><mpath href="#w4"/></animateMotion></circle>
+          <circle class="packet" r="4"><animateMotion dur="2.4s" begin="1.2s" repeatCount="indefinite"><mpath href="#w5"/></animateMotion></circle>
+        </g>
+      </svg>
+    </div>
+
+    <ol class="steps reveal">
+      <li><b>Serves the UI</b>index.html, app.js and style.css are embedded in the binary.</li>
+      <li><b>Runs SQL safely</b>Each statement is classified and checked against your role before it leaves.</li>
+      <li><b>Reads every node</b><code>displayName()</code> in each row says which node it came from.</li>
+      <li><b>Builds the query tree</b><code>system.processes</code> rows linked by <code>initial_query_id</code>.</li>
+      <li><b>Polls for /metrics</b>Scrapes read a cache, so Prometheus adds no load on ClickHouse.</li>
+    </ol>
+  </div>
+</section>
+
+<!-- ───────────────────────── FEATURES ───────────────────────── -->
+<section class="section alt" id="features">
+  <div class="wrap">
+    <div class="section-head reveal">
+      <span class="eyebrow">Features</span>
+      <h2>Everything you reach for during an incident, on one screen.</h2>
+      <p>No dashboards to assemble. clickview already knows which system tables answer which question.</p>
+    </div>
+
+    <div class="features">
+      <article class="feature reveal">
+        <div class="ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg></div>
+        <h3>Health at a glance</h3>
+        <p>Red, yellow and green checks every 30 seconds: missing nodes, replication delay, disk usage, too many parts, stuck mutations, long queries.</p>
+      </article>
+      <article class="feature reveal">
+        <span class="tag">top-like</span>
+        <div class="ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4v6a2 2 0 0 0 2 2h4M4 10v8a2 2 0 0 0 2 2h4"/><rect x="12" y="9" width="8" height="6" rx="1.5"/><rect x="12" y="17" width="8" height="5" rx="1.5"/><rect x="2" y="1" width="6" height="4" rx="1"/></svg></div>
+        <h3>Running queries as a tree</h3>
+        <p>Each distributed query is linked to its sub-queries on the shards, with progress, memory and threads. One Kill stops the whole tree.</p>
+      </article>
+      <article class="feature reveal">
+        <span class="tag">retention</span>
+        <div class="ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/></svg></div>
+        <h3>TTL audit</h3>
+        <p>An expiry timeline of the data on disk, data past its TTL, TTLs that differ between nodes or were never materialized. Change or remove a TTL per table.</p>
+      </article>
+      <article class="feature reveal">
+        <span class="tag">no writes</span>
+        <div class="ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3M8 11h6M11 8v6"/></svg></div>
+        <h3>Explore with runtime fields</h3>
+        <p>Browse rows with a time range, histogram and top values. Add fields from regex, JSON keys or any expression, kept in your browser.</p>
+      </article>
+      <article class="feature reveal">
+        <div class="ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg></div>
+        <h3>Databases, tables &amp; parts</h3>
+        <p>Rows, size, compression and partitions per table, a tables × nodes parts grid, schema drift between nodes, and actions like optimize or sync replica.</p>
+      </article>
+      <article class="feature reveal">
+        <div class="ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 1l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14M7 23l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg></div>
+        <h3>Replication &amp; merges</h3>
+        <p>Replica delay, queue and Keeper sessions, Distributed send queues, running merges with ETA, and mutations with their fail reason.</p>
+      </article>
+      <article class="feature reveal">
+        <div class="ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 15l4-5 3 3 5-7"/></svg></div>
+        <h3>Query log patterns</h3>
+        <p>Top patterns grouped by <code>normalizeQuery</code> with total, average and p95 time, plus errors and profile events, across every node.</p>
+      </article>
+      <article class="feature reveal">
+        <div class="ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m4 17 6-5-6-5M12 19h8"/></svg></div>
+        <h3>SQL console</h3>
+        <p>Tabs, history, examples, table, JSON or text results, CSV export, Format SQL, EXPLAIN, and a Kill button for the running statement.</p>
+      </article>
+      <article class="feature reveal">
+        <span class="tag">/metrics</span>
+        <div class="ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0"/></svg></div>
+        <h3>Prometheus metrics</h3>
+        <p>What ClickHouse's own endpoint cannot give you: parts per partition vs. the insert limit, stuck mutations, unreachable nodes, oldest query.</p>
+      </article>
+      <article class="feature reveal">
+        <div class="ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></div>
+        <h3>Roles that ClickHouse enforces too</h3>
+        <p>Viewer, operator and admin in clickview, on top of the ClickHouse account's own grants. "Who am I" shows both.</p>
+      </article>
+      <article class="feature reveal">
+        <div class="ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg></div>
+        <h3>Settings export &amp; import</h3>
+        <p>Filters, console tabs, runtime fields and refresh intervals saved to one JSON file. Secrets in saved SQL are masked on export.</p>
+      </article>
+      <article class="feature reveal">
+        <span class="tag">demo</span>
+        <div class="ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="9" height="7" rx="1.5"/><rect x="13" y="3" width="9" height="7" rx="1.5"/><rect x="2" y="14" width="9" height="7" rx="1.5"/><rect x="13" y="14" width="9" height="7" rx="1.5"/></svg></div>
+        <h3>Demo cluster &amp; test data</h3>
+        <p><code>make demo</code> starts 4 local nodes with load. Docker Compose guide, OTel logs generator and TTL scenarios included.</p>
+      </article>
+    </div>
+  </div>
+</section>
+
+<!-- ───────────────────────── TOUR ───────────────────────── -->
+<section class="section" id="tour">
+  <div class="wrap">
+    <div class="section-head reveal">
+      <span class="eyebrow">Product tour</span>
+      <h2>Click through the real UI.</h2>
+      <p>Every screenshot below comes from the local demo cluster: 2 shards × 2 replicas with a load generator running. Click an image to enlarge it.</p>
+    </div>
+
+    <div class="tour reveal">
+      <div class="tour-tabs" role="tablist" aria-label="Pages">
+        <button class="tour-tab" role="tab" aria-selected="true" data-img="assets/screens/01-overview.png" data-src="system.clusters · replicas · disks · query_log"><b>Overview</b><span>Health checks, topology diagram, queries per minute, storage and versions.</span></button>
+        <button class="tour-tab" role="tab" aria-selected="false" data-img="assets/screens/07-queries.png" data-src="system.processes on every node"><b>Running queries</b><span>Tree or flat, filters, progress, EXPLAIN and Kill.</span></button>
+        <button class="tour-tab" role="tab" aria-selected="false" data-img="assets/screens/explore-runtime-fields.jpg" data-src="the table itself · nothing changed on the server"><b>Explore</b><span>Rows over time with runtime fields and a time field picker.</span></button>
+        <button class="tour-tab" role="tab" aria-selected="false" data-img="assets/screens/13-ttl.png" data-src="system.tables · parts · part_log"><b>TTL audit</b><span>Expiry timeline, data past TTL, drift between nodes.</span></button>
+        <button class="tour-tab" role="tab" aria-selected="false" data-img="assets/screens/03-tables.png" data-src="system.tables · parts · columns"><b>Databases &amp; tables</b><span>Engine, rows, size, compression, DDL and actions.</span></button>
+        <button class="tour-tab" role="tab" aria-selected="false" data-img="assets/screens/10-querylog-top.png" data-src="system.query_log on every node"><b>Query log</b><span>Top patterns with avg and p95, errors, profile events.</span></button>
+        <button class="tour-tab" role="tab" aria-selected="false" data-img="assets/screens/11-console.png" data-src="POST /api/clusters/{cluster}/query"><b>SQL console</b><span>Tabs, history, CSV export, Format SQL, EXPLAIN.</span></button>
+      </div>
+      <div class="tour-stage">
+        <div class="browser">
+          <div class="browser-bar"><i></i><i></i><i></i><span class="url" id="tour-url">127.0.0.1:8090/#/demo/overview</span></div>
+          <img id="tour-img" src="assets/screens/01-overview.png" alt="clickview Overview page" loading="lazy">
+        </div>
+        <div class="tour-caption"><span>Built from</span><span class="src" id="tour-src">system.clusters · replicas · disks · query_log</span></div>
+      </div>
+    </div>
+
+    <div class="thumbs reveal" aria-label="More screenshots">
+      <button data-full="assets/screens/02-nodes.png"><img src="assets/screens/02-nodes.png" alt="" loading="lazy"><span>Nodes</span></button>
+      <button data-full="assets/screens/04-columns.png"><img src="assets/screens/04-columns.png" alt="" loading="lazy"><span>Columns &amp; schema drift</span></button>
+      <button data-full="assets/screens/05-parts.png"><img src="assets/screens/05-parts.png" alt="" loading="lazy"><span>Parts grid</span></button>
+      <button data-full="assets/screens/06-replication.png"><img src="assets/screens/06-replication.png" alt="" loading="lazy"><span>Replication</span></button>
+      <button data-full="assets/screens/08-merges.png"><img src="assets/screens/08-merges.png" alt="" loading="lazy"><span>Merges &amp; mutations</span></button>
+      <button data-full="assets/screens/14-ttl-table.png"><img src="assets/screens/14-ttl-table.png" alt="" loading="lazy"><span>TTL of one table</span></button>
+      <button data-full="assets/screens/explore-time-field.jpg"><img src="assets/screens/explore-time-field.jpg" alt="" loading="lazy"><span>Explore: time field</span></button>
+      <button data-full="assets/screens/explore-field-editor.jpg"><img src="assets/screens/explore-field-editor.jpg" alt="" loading="lazy"><span>Explore: field editor</span></button>
+      <button data-full="assets/screens/12-settings.png"><img src="assets/screens/12-settings.png" alt="" loading="lazy"><span>Server settings</span></button>
+      <button data-full="assets/screens/settings-backup.jpg"><img src="assets/screens/settings-backup.jpg" alt="" loading="lazy"><span>Settings export / import</span></button>
+    </div>
+  </div>
+</section>
+
+<!-- ───────────────────────── EXAMPLE ───────────────────────── -->
+<section class="section alt" id="example">
+  <div class="wrap">
+    <div class="section-head reveal">
+      <span class="eyebrow">Example</span>
+      <h2>One distributed query, seen as a tree.</h2>
+      <p><code>SELECT country, count() FROM events GROUP BY country</code> is sent to <code>ch-1</code>, where <code>events</code> is a
+        Distributed table over 2 shards. ClickHouse records two rows in <code>system.processes</code> on two different nodes. clickview joins them.</p>
+    </div>
+
+    <div class="example reveal">
+      <div class="ex-card">
+        <h4>system.processes · all nodes</h4>
+        <table>
+          <tr><th>node</th><th>query_id</th><th>initial_query_id</th><th>is_initial</th></tr>
+          <tr><td>ch-1</td><td class="hl-a">A</td><td class="hl-a">A</td><td>1</td></tr>
+          <tr><td>ch-4</td><td>b7f3…</td><td class="hl-a">A</td><td>0</td></tr>
+        </table>
+      </div>
+      <div class="ex-arrow" aria-hidden="true">
+        <svg width="46" height="24" viewBox="0 0 46 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h40M33 4l9 8-9 8"/></svg>
+      </div>
+      <div class="ex-card">
+        <h4>Running queries page</h4>
+        <div class="tree">
+          <div class="row"><span class="q">▾ SELECT country, count() FROM events…</span><span class="node">ch-1</span><span class="kill-btn">Kill</span></div>
+          <div class="row child"><span class="q">SELECT `country`, count() FROM events_local</span><span class="node">ch-4</span><span></span></div>
+        </div>
+      </div>
+    </div>
+    <p class="note reveal">Shard 1 is answered by <code>ch-1</code> itself (a local read, not a separate query) and shard 2 by <code>ch-4</code>.
+      Killing the parent stops its sub-queries with it. If the query is running on another node, clickview retries with
+      <code>KILL QUERY ON CLUSTER</code> and counts the result in <code>clickview_kills_total</code>.</p>
+  </div>
+</section>
+
+<!-- ───────────────────────── SAFETY ───────────────────────── -->
+<section class="section" id="safety">
+  <div class="wrap">
+    <div class="section-head reveal">
+      <span class="eyebrow">Roles &amp; safety</span>
+      <h2>Safe to hand to the whole team.</h2>
+      <p>Every statement must pass two gates: the clickview role, then the ClickHouse account's grants. Reads always run with <code>readonly=2</code>, so ClickHouse itself refuses a read that would change anything.</p>
+    </div>
+
+    <div class="two">
+      <div class="card reveal">
+        <h3>Three roles</h3>
+        <p>Without an <code>auth:</code> block everyone is an admin, which is only allowed on a loopback address.</p>
+        <table class="roles">
+          <thead><tr><th>Allowed</th><th class="c">viewer</th><th class="c">operator</th><th class="c">admin</th></tr></thead>
+          <tbody>
+            <tr><td>Every page, SELECT / SHOW / DESCRIBE / EXPLAIN</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td></tr>
+            <tr><td>Kill queries and mutations</td><td class="c no">·</td><td class="c yes">✓</td><td class="c yes">✓</td></tr>
+            <tr><td>SYSTEM FLUSH LOGS, SYNC / RESTART REPLICA, CHECK TABLE</td><td class="c no">·</td><td class="c yes">✓</td><td class="c yes">✓</td></tr>
+            <tr><td>OPTIMIZE, TRUNCATE, DROP, ALTER, INSERT, BACKUP…</td><td class="c no">·</td><td class="c no">·</td><td class="c yes">✓</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="card reveal">
+        <h3>How a statement is classified</h3>
+        <p>Comments and string contents are ignored, so tricks don't work.</p>
+        <div class="classify">
+          <div><span>SELECT … / SHOW … / EXPLAIN …</span><span class="lvl read">read</span></div>
+          <div><span>KILL QUERY WHERE query_id = 'A'</span><span class="lvl op">operator</span></div>
+          <div><span>SYSTEM SYNC REPLICA db.t</span><span class="lvl op">operator</span></div>
+          <div><span>SYSTEM STOP MERGES</span><span class="lvl write">admin</span></div>
+          <div><span>/* SELECT */ DROP TABLE t</span><span class="lvl write">admin</span></div>
+          <div><span>SELECT 'DROP TABLE'</span><span class="lvl read">read</span></div>
+          <div><span>SELECT 1; DROP TABLE t</span><span class="lvl refused">refused</span></div>
+        </div>
+      </div>
+      <div class="card reveal">
+        <h3>Secure defaults</h3>
+        <ul class="checks">
+          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg><span><b>Loopback by default.</b> Listening anywhere else requires logins.</span></li>
+          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg><span><b>Credentials stay server-side</b>, sent in headers, never in URLs.</span></li>
+          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg><span><b>CSRF and DNS-rebinding checks</b>, strict CSP, no inline scripts.</span></li>
+          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg><span><b>Login throttling:</b> 10 failures per IP per 5 minutes, constant-time compare.</span></li>
+          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg><span><b>Audit log</b> of every statement that is not a read.</span></li>
+        </ul>
+      </div>
+      <div class="card reveal">
+        <h3>Metrics ClickHouse doesn't export</h3>
+        <p>Cluster-wide answers, served from a cached snapshot.</p>
+        <div class="metrics-list">
+          <div><span>clickview_parts_max_per_partition</span><span>worst partition</span></div>
+          <div><span>clickview_mutations_failing</span><span>with a fail reason</span></div>
+          <div><span>clickview_nodes_unreachable</span><span>missing nodes</span></div>
+          <div><span>clickview_queries_max_elapsed_seconds</span><span>oldest query</span></div>
+        </div>
+        <div class="term">
+          <div class="term-bar"><i></i><i></i><i></i><span>alerts.yaml</span><button class="copy" data-copy="alert-yaml">copy</button></div>
+<pre id="alert-yaml"><span class="c-dim">- </span><span class="c-blu">alert</span>: ClickHouseTooManyParts
+  <span class="c-blu">expr</span>: <span class="c-amb">clickview_parts_max_per_partition</span>
+    &gt; 0.5 * on(cluster) group_left
+    <span class="c-amb">clickview_parts_to_delay_insert</span>
+  <span class="c-blu">for</span>: 10m</pre>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ───────────────────────── INSTALL ───────────────────────── -->
+<section class="section alt" id="install">
+  <div class="wrap">
+    <div class="section-head reveal">
+      <span class="eyebrow">Install</span>
+      <h2>Up and running in a minute.</h2>
+      <p>Pick how you want to run it. Every option ends the same way: a YAML file that lists your clusters, and <code>http://localhost:8080</code>.</p>
+    </div>
+
+    <div class="tabs reveal" role="tablist" aria-label="Install method">
+      <button role="tab" aria-selected="true" aria-controls="p-demo">Try the demo</button>
+      <button role="tab" aria-selected="false" aria-controls="p-bin">Binary</button>
+      <button role="tab" aria-selected="false" aria-controls="p-docker">Docker</button>
+      <button role="tab" aria-selected="false" aria-controls="p-src">From source</button>
+    </div>
+
+    <div class="panel reveal" id="p-demo" role="tabpanel">
+      <div class="install-grid">
+        <div class="term">
+          <div class="term-bar"><i></i><i></i><i></i><span>bash</span><button class="copy" data-copy="c-demo">copy</button></div>
+<pre id="c-demo"><span class="c-dim"># needs only the clickhouse binary (brew install clickhouse)</span>
+git clone https://github.com/hartfordfive/clickview
+cd clickview
+make demo        <span class="c-dim"># 4 nodes, test data and load</span>
+<span class="c-dim"># open http://127.0.0.1:8090</span>
+
+make demo-stop   <span class="c-dim"># when you're done</span></pre>
+        </div>
+        <div class="install-side">
+          <h3>What <code>make demo</code> starts</h3>
+          <ol>
+            <li>4 ClickHouse servers on 127.0.0.1: 2 shards × 2 replicas, with Keeper.</li>
+            <li>A <code>clickview_demo</code> database: Distributed tables, a ReplacingMergeTree, a materialized view.</li>
+            <li>A load generator: slow SELECTs, INSERTs, a few errors and one mutation that fails on purpose.</li>
+          </ol>
+          <p>Prefer containers? The repo has a Docker Compose guide for a 2-replica cluster with Keeper.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel" id="p-bin" role="tabpanel" hidden>
+      <div class="install-grid">
+        <div class="term">
+          <div class="term-bar"><i></i><i></i><i></i><span>bash</span><button class="copy" data-copy="c-bin">copy</button></div>
+<pre id="c-bin">VERSION=0.1.0
+PLATFORM=linux-amd64   <span class="c-dim"># or darwin-arm64, windows-amd64…</span>
+curl -LO https://github.com/hartfordfive/clickview/releases/download/$VERSION/clickview-$VERSION-$PLATFORM.tgz
+tar xzf clickview-$VERSION-$PLATFORM.tgz
+cd clickview-$VERSION-$PLATFORM
+
+cp config.example.yaml config.yaml   <span class="c-dim"># list your clusters</span>
+./clickview run -c config.yaml</pre>
+        </div>
+        <div class="install-side">
+          <h3>The smallest config</h3>
+          <div class="term">
+            <div class="term-bar"><i></i><i></i><i></i><span>config.yaml</span></div>
+<pre><span class="c-blu">clusters</span>:
+  - <span class="c-blu">name</span>: local
+    <span class="c-blu">urls</span>: [<span class="c-grn">http://localhost:8123</span>]</pre>
+          </div>
+          <div class="platforms"><span>linux-amd64</span><span>linux-arm64</span><span>darwin-amd64</span><span>darwin-arm64</span><span>windows-amd64</span><span>windows-arm64</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel" id="p-docker" role="tabpanel" hidden>
+      <div class="install-grid">
+        <div class="term">
+          <div class="term-bar"><i></i><i></i><i></i><span>bash</span><button class="copy" data-copy="c-docker">copy</button></div>
+<pre id="c-docker">git clone https://github.com/hartfordfive/clickview && cd clickview
+make docker     <span class="c-dim"># builds clickview:latest (distroless)</span>
+
+docker run --rm -p 8080:8080 \
+  -v $PWD/config.yaml:/etc/clickview/config.yaml:ro \
+  -e CH_PROD_PASSWORD \
+  clickview:latest</pre>
+        </div>
+        <div class="install-side">
+          <h3>Inside a container</h3>
+          <p>The container must listen on <code>":8080"</code> instead of loopback, and clickview requires logins for that. Add an <code>auth:</code> block:</p>
+          <div class="term">
+            <div class="term-bar"><i></i><i></i><i></i><span>config.yaml</span></div>
+<pre><span class="c-blu">listen</span>: <span class="c-grn">":8080"</span>
+<span class="c-blu">auth</span>:
+  <span class="c-blu">users</span>:
+    - <span class="c-blu">username</span>: carol
+      <span class="c-blu">password</span>: <span class="c-amb">${CAROL_PASSWORD}</span>
+      <span class="c-blu">role</span>: admin</pre>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel" id="p-src" role="tabpanel" hidden>
+      <div class="install-grid">
+        <div class="term">
+          <div class="term-bar"><i></i><i></i><i></i><span>bash · Go 1.24+</span><button class="copy" data-copy="c-src">copy</button></div>
+<pre id="c-src">git clone https://github.com/hartfordfive/clickview && cd clickview
+make build      <span class="c-dim"># → bin/clickview</span>
+make test       <span class="c-dim"># go vet, go test, node --check app.js</span>
+./bin/clickview run -c config.yaml
+
+make release    <span class="c-dim"># 6 platforms + SHA256SUMS in dist/</span></pre>
+        </div>
+        <div class="install-side">
+          <h3>Command line</h3>
+          <div class="term">
+            <div class="term-bar"><i></i><i></i><i></i><span>usage</span></div>
+<pre>clickview run -c config.yaml [-listen :8080] [-debug]
+clickview version
+clickview help</pre>
+          </div>
+          <p>Next: <a href="https://github.com/hartfordfive/clickview/blob/main/SETUP.md">SETUP.md</a> has the ClickHouse account and grants for each role.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ───────────────────────── FINAL CTA ───────────────────────── -->
+<section class="final">
+  <div class="wrap reveal">
+    <h2>Stop guessing what your cluster is doing.</h2>
+    <p>Free and open source under the Apache 2.0 license.</p>
+    <div class="cta-row">
+      <a class="btn primary" href="https://github.com/hartfordfive/clickview">
+        <svg width="17" height="17" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 .2l2.4 4.9 5.4.8-3.9 3.8.9 5.4L8 12.6l-4.8 2.5.9-5.4L.2 5.9l5.4-.8z"/></svg>
+        Star on GitHub
+      </a>
+      <a class="btn" href="#install">Install clickview</a>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <a class="brand" href="#top">
+      <svg viewBox="0 0 32 32" width="22" height="22" aria-hidden="true"><rect width="32" height="32" rx="8" fill="currentColor"/><path d="M9 23V12M14 23V8M19 23v-7M24 23V10" stroke="#0d0f14" stroke-width="3" stroke-linecap="round"/></svg>
+      clickview
+    </a>
+    <span>© 2026 Alain Lefebvre · Apache 2.0</span>
+    <div class="links">
+      <a href="https://github.com/hartfordfive/clickview">GitHub</a>
+      <a href="https://github.com/hartfordfive/clickview/blob/main/SETUP.md">Setup guide</a>
+      <a href="https://github.com/hartfordfive/clickview/blob/main/docs/demo-cluster.md">Docker demo</a>
+      <a href="https://github.com/hartfordfive/clickview/issues">Issues</a>
+      <a href="https://github.com/hartfordfive/esadmin">esadmin</a>
+    </div>
+  </div>
+</footer>
+
+<dialog class="lightbox" id="lightbox">
+  <button class="btn small" type="button" id="lb-close">Close ✕</button>
+  <img id="lb-img" src="" alt="">
+  <p id="lb-cap"></p>
+</dialog>
+
+<script src="assets/site.js"></script>
+</body>
+</html>
