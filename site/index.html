@@ -1,22 +1,82 @@
 <!doctype html>
 <html lang="en">
 <head>
+  <!-- Google tag (gtag.js) -->
+  <script async src="https://www.googletagmanager.com/gtag/js?id=G-K869ESTG5D"></script>
+  <script>
+    window.dataLayer = window.dataLayer || [];
+    function gtag(){dataLayer.push(arguments);}
+    gtag('js', new Date());
+    gtag('config', 'G-K869ESTG5D');
+  </script>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>clickview · See and manage your ClickHouse cluster</title>
-  <meta name="description" content="clickview is a single Go binary with a built-in web UI for observing and managing ClickHouse clusters: health checks, a live query tree with Kill, TTL audit, Explore, query log patterns, SQL console and Prometheus metrics.">
-  <meta name="theme-color" content="#0d0f14">
-  <meta property="og:title" content="clickview: the ClickHouse cluster console in one binary">
-  <meta property="og:description" content="Health checks, live query tree with Kill, TTL audit, Explore, SQL console and Prometheus metrics. One Go binary, no agents.">
+  <title>clickview · Open-source ClickHouse monitoring and management UI</title>
+  <meta name="description" content="clickview is a free, open-source web UI for monitoring and managing ClickHouse clusters: health checks, running queries as a tree with Kill, TTL audit, table and parts browser, query log patterns, SQL console and Prometheus metrics. One Go binary.">
+  <link rel="canonical" href="https://hartfordfive.github.io/clickview/">
+  <meta name="robots" content="index, follow, max-image-preview:large">
+  <meta name="author" content="Alain Lefebvre">
+  <meta name="theme-color" content="#0d0f14" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#fbfaf6" media="(prefers-color-scheme: light)">
+
+  <!-- Social previews (Slack, LinkedIn, X, Discord…) -->
   <meta property="og:type" content="website">
-  <meta property="og:image" content="assets/screens/07-queries.png">
+  <meta property="og:site_name" content="clickview">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:url" content="https://hartfordfive.github.io/clickview/">
+  <meta property="og:title" content="clickview: open-source ClickHouse monitoring and management UI">
+  <meta property="og:description" content="Health checks, running queries as a tree with Kill, TTL audit, Explore, SQL console and Prometheus metrics for ClickHouse. One Go binary, no agents.">
+  <meta property="og:image" content="https://hartfordfive.github.io/clickview/assets/og-image.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="clickview: your whole ClickHouse cluster at a glance, with the Running queries page">
   <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="clickview: open-source ClickHouse monitoring and management UI">
+  <meta name="twitter:description" content="Health checks, a live query tree with Kill, TTL audit, SQL console and Prometheus metrics for ClickHouse. One Go binary.">
+  <meta name="twitter:image" content="https://hartfordfive.github.io/clickview/assets/og-image.png">
+  <meta name="twitter:image:alt" content="clickview: your whole ClickHouse cluster at a glance, with the Running queries page">
+
+  <!-- Structured data: lets search engines show it as a software product -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "SoftwareApplication",
+        "@id": "https://hartfordfive.github.io/clickview/#app",
+        "name": "clickview",
+        "description": "Open-source web UI for monitoring and managing ClickHouse clusters: health checks, running queries as a tree with Kill, TTL audit, table and parts browser, query log patterns, SQL console and Prometheus metrics.",
+        "url": "https://hartfordfive.github.io/clickview/",
+        "applicationCategory": "DeveloperApplication",
+        "applicationSubCategory": "Database monitoring",
+        "operatingSystem": "Linux, macOS, Windows",
+        "softwareVersion": "0.1.0",
+        "license": "https://www.apache.org/licenses/LICENSE-2.0",
+        "isAccessibleForFree": true,
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+        "image": "https://hartfordfive.github.io/clickview/assets/og-image.png",
+        "screenshot": "https://hartfordfive.github.io/clickview/assets/screens/07-queries.png",
+        "downloadUrl": "https://github.com/hartfordfive/clickview/releases",
+        "author": { "@type": "Person", "name": "Alain Lefebvre", "url": "https://github.com/hartfordfive" },
+        "sameAs": ["https://github.com/hartfordfive/clickview"]
+      },
+      {
+        "@type": "WebSite",
+        "@id": "https://hartfordfive.github.io/clickview/#site",
+        "name": "clickview",
+        "url": "https://hartfordfive.github.io/clickview/",
+        "inLanguage": "en"
+      }
+    ]
+  }
+  </script>
   <link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="assets/style.css">
-  <script>try{var t=localStorage.getItem('cv-theme');if(t)document.documentElement.dataset.theme=t;}catch(e){}</script>
+  <script>document.documentElement.classList.add('js');try{var t=localStorage.getItem('cv-theme');if(t)document.documentElement.dataset.theme=t;}catch(e){}</script>
 </head>
 <body>
 
@@ -83,7 +143,7 @@
     <div class="hero-visual">
       <div class="browser">
         <div class="browser-bar"><i></i><i></i><i></i><span class="url">127.0.0.1:8090/#/demo/queries</span></div>
-        <img src="assets/screens/07-queries.png" width="1500" height="800" alt="clickview Running queries page: a distributed SELECT shown as a tree with its sub-query on another shard, with Kill buttons">
+        <img src="assets/screens/07-queries.png" width="1500" height="800" fetchpriority="high" decoding="async" alt="clickview Running queries page: a distributed SELECT shown as a tree with its sub-query on another shard, with Kill buttons">
       </div>
       <div class="float-card kill">
         <div class="k">kill sent</div>
@@ -306,23 +366,23 @@
       <div class="tour-stage">
         <div class="browser">
           <div class="browser-bar"><i></i><i></i><i></i><span class="url" id="tour-url">127.0.0.1:8090/#/demo/overview</span></div>
-          <img id="tour-img" src="assets/screens/01-overview.png" alt="clickview Overview page" loading="lazy">
+          <img id="tour-img" src="assets/screens/01-overview.png" width="1500" height="1150" alt="clickview Overview page: health checks, cluster topology, queries per minute and storage" loading="lazy" decoding="async">
         </div>
         <div class="tour-caption"><span>Built from</span><span class="src" id="tour-src">system.clusters · replicas · disks · query_log</span></div>
       </div>
     </div>
 
     <div class="thumbs reveal" aria-label="More screenshots">
-      <button data-full="assets/screens/02-nodes.png"><img src="assets/screens/02-nodes.png" alt="" loading="lazy"><span>Nodes</span></button>
-      <button data-full="assets/screens/04-columns.png"><img src="assets/screens/04-columns.png" alt="" loading="lazy"><span>Columns &amp; schema drift</span></button>
-      <button data-full="assets/screens/05-parts.png"><img src="assets/screens/05-parts.png" alt="" loading="lazy"><span>Parts grid</span></button>
-      <button data-full="assets/screens/06-replication.png"><img src="assets/screens/06-replication.png" alt="" loading="lazy"><span>Replication</span></button>
-      <button data-full="assets/screens/08-merges.png"><img src="assets/screens/08-merges.png" alt="" loading="lazy"><span>Merges &amp; mutations</span></button>
-      <button data-full="assets/screens/14-ttl-table.png"><img src="assets/screens/14-ttl-table.png" alt="" loading="lazy"><span>TTL of one table</span></button>
-      <button data-full="assets/screens/explore-time-field.jpg"><img src="assets/screens/explore-time-field.jpg" alt="" loading="lazy"><span>Explore: time field</span></button>
-      <button data-full="assets/screens/explore-field-editor.jpg"><img src="assets/screens/explore-field-editor.jpg" alt="" loading="lazy"><span>Explore: field editor</span></button>
-      <button data-full="assets/screens/12-settings.png"><img src="assets/screens/12-settings.png" alt="" loading="lazy"><span>Server settings</span></button>
-      <button data-full="assets/screens/settings-backup.jpg"><img src="assets/screens/settings-backup.jpg" alt="" loading="lazy"><span>Settings export / import</span></button>
+      <button data-full="assets/screens/02-nodes.png"><img src="assets/screens/02-nodes.png" width="1500" height="700" alt="clickview screenshot: Nodes" loading="lazy" decoding="async"><span>Nodes</span></button>
+      <button data-full="assets/screens/04-columns.png"><img src="assets/screens/04-columns.png" width="1500" height="1000" alt="clickview screenshot: Columns &amp; schema drift" loading="lazy" decoding="async"><span>Columns &amp; schema drift</span></button>
+      <button data-full="assets/screens/05-parts.png"><img src="assets/screens/05-parts.png" width="1500" height="800" alt="clickview screenshot: Parts grid" loading="lazy" decoding="async"><span>Parts grid</span></button>
+      <button data-full="assets/screens/06-replication.png"><img src="assets/screens/06-replication.png" width="1500" height="1000" alt="clickview screenshot: Replication" loading="lazy" decoding="async"><span>Replication</span></button>
+      <button data-full="assets/screens/08-merges.png"><img src="assets/screens/08-merges.png" width="1500" height="900" alt="clickview screenshot: Merges &amp; mutations" loading="lazy" decoding="async"><span>Merges &amp; mutations</span></button>
+      <button data-full="assets/screens/14-ttl-table.png"><img src="assets/screens/14-ttl-table.png" width="1500" height="1100" alt="clickview screenshot: TTL of one table" loading="lazy" decoding="async"><span>TTL of one table</span></button>
+      <button data-full="assets/screens/explore-time-field.jpg"><img src="assets/screens/explore-time-field.jpg" width="800" height="506" alt="clickview screenshot: Explore: time field" loading="lazy" decoding="async"><span>Explore: time field</span></button>
+      <button data-full="assets/screens/explore-field-editor.jpg"><img src="assets/screens/explore-field-editor.jpg" width="800" height="500" alt="clickview screenshot: Explore: field editor" loading="lazy" decoding="async"><span>Explore: field editor</span></button>
+      <button data-full="assets/screens/12-settings.png"><img src="assets/screens/12-settings.png" width="1500" height="900" alt="clickview screenshot: Server settings" loading="lazy" decoding="async"><span>Server settings</span></button>
+      <button data-full="assets/screens/settings-backup.jpg"><img src="assets/screens/settings-backup.jpg" width="800" height="609" alt="clickview screenshot: Settings export / import" loading="lazy" decoding="async"><span>Settings export / import</span></button>
     </div>
   </div>
 </section>
@@ -339,7 +399,7 @@
 
     <div class="example reveal">
       <div class="ex-card">
-        <h4>system.processes · all nodes</h4>
+        <h3 class="ex-h">system.processes · all nodes</h3>
         <table>
           <tr><th>node</th><th>query_id</th><th>initial_query_id</th><th>is_initial</th></tr>
           <tr><td>ch-1</td><td class="hl-a">A</td><td class="hl-a">A</td><td>1</td></tr>
@@ -350,7 +410,7 @@
         <svg width="46" height="24" viewBox="0 0 46 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h40M33 4l9 8-9 8"/></svg>
       </div>
       <div class="ex-card">
-        <h4>Running queries page</h4>
+        <h3 class="ex-h">Running queries page</h3>
         <div class="tree">
           <div class="row"><span class="q">▾ SELECT country, count() FROM events…</span><span class="node">ch-1</span><span class="kill-btn">Kill</span></div>
           <div class="row child"><span class="q">SELECT `country`, count() FROM events_local</span><span class="node">ch-4</span><span></span></div>
