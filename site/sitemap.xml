@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
+  <url>
+    <loc>https://hartfordfive.github.io/clickview/</loc>
+    <lastmod>2026-11-28</lastmod>
+    <image:image><image:loc>https://hartfordfive.github.io/clickview/assets/screens/07-queries.png</image:loc></image:image>
+    <image:image><image:loc>https://hartfordfive.github.io/clickview/assets/screens/01-overview.png</image:loc></image:image>
+    <image:image><image:loc>https://hartfordfive.github.io/clickview/assets/screens/13-ttl.png</image:loc></image:image>
+  </url>
+</urlset>
