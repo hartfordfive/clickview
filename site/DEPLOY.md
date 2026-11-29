@@ -118,6 +118,55 @@ A verified domain can't be claimed by another GitHub account if the site is ever
 
 ---
 
+## SEO: getting the site found
+
+What the page already does:
+
+| In the page | Why it helps |
+|---|---|
+| `<title>` and meta description with "ClickHouse monitoring", "management UI", "open-source" | What Google shows as the result's headline and snippet |
+| `<link rel="canonical" href="https://hartfordfive.github.io/clickview/">` | One official URL, so `/clickview/index.html` and `/clickview/?x` don't compete |
+| Open Graph + Twitter tags, `assets/og-image.png` (1200×630) | A proper preview card when the link is shared in Slack, LinkedIn, X, Discord |
+| JSON-LD `SoftwareApplication` (free, Apache 2.0, Linux/macOS/Windows) | Lets search engines understand it's a software product |
+| `sitemap.xml` with the page and key screenshots | Tells crawlers what to index, including images |
+| One `<h1>`, ordered `<h2>`/`<h3>`, alt text and sizes on every image | Readable structure, image search, no layout shift (Core Web Vitals) |
+| Content visible without JavaScript | The scroll animation only hides sections when JS is running |
+
+**Change the canonical, `og:url`, `og:image` and sitemap URLs** if you move to a custom domain:
+they are absolute on purpose.
+
+### After the first deploy (10 minutes, once)
+
+1. **Google Search Console** → https://search.google.com/search-console → *Add property* →
+   **URL prefix** `https://hartfordfive.github.io/clickview/` → verify with the
+   **HTML tag** method: paste the `<meta name="google-site-verification" …>` line it gives you
+   into the `<head>` of `site/index.html`, push, then click *Verify*.
+2. In Search Console → **Sitemaps** → submit `https://hartfordfive.github.io/clickview/sitemap.xml`.
+3. Optional: the same in **Bing Webmaster Tools** (it can import from Search Console in one click).
+4. Check the preview card: paste the URL in https://www.opengraph.xyz or post it in a Slack DM to yourself.
+
+### Why there's no robots.txt
+
+Crawlers only read `robots.txt` at the root of a host (`hartfordfive.github.io/robots.txt`),
+which belongs to a `hartfordfive.github.io` repo, not to this project. Without one, everything
+is allowed, which is what we want. Submitting the sitemap in Search Console replaces the
+`Sitemap:` line a robots.txt would have. With a custom domain, you can add `site/robots.txt`:
+
+```
+User-agent: *
+Allow: /
+Sitemap: https://clickview.example.com/sitemap.xml
+```
+
+### What helps most from here
+
+- **Links to the page.** Put the URL in the GitHub repo's *About → Website* field and at the top of
+  the README; mention it in the ClickHouse community (Slack, GitHub discussions, awesome-clickhouse lists).
+- **GitHub repo topics**: `clickhouse`, `clickhouse-gui`, `clickhouse-monitoring`, `observability`, `golang`.
+- **A custom domain** (e.g. `clickview.dev`) ranks and reads better than a `github.io` path over time.
+
+---
+
 ## Troubleshooting
 
 | Symptom | Fix |
@@ -140,7 +189,10 @@ site/
 │  ├─ style.css          design tokens, light + dark themes, responsive layout
 │  ├─ site.js            tabs, product tour, lightbox, copy buttons (no dependencies)
 │  ├─ logo.svg           favicon
+│  ├─ apple-touch-icon.png  home-screen icon (180×180)
+│  ├─ og-image.png       social preview card (1200×630)
 │  └─ screens/           screenshots (PNGs refreshed from docs/screenshots by make site / the workflow)
+├─ sitemap.xml           for Search Console
 ├─ README.md             (not published)
 └─ DEPLOY.md             this guide (not published)
 ```
