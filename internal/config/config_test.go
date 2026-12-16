@@ -103,3 +103,21 @@ func TestClusterURLChecks(t *testing.T) {
 		}
 	}
 }
+
+func TestAlertmanagerPeers(t *testing.T) {
+	check := func(ch Channel) (Channel, error) {
+		p := ProConfig{Channels: []Channel{ch}}
+		err := p.check()
+		return p.Channels[0], err
+	}
+	got, err := check(Channel{Name: "am", Type: ChannelAlertmanager, URL: "http://am-0:9093", URLs: []string{"http://am-1:9093", "http://am-2:9093"}})
+	if err != nil || len(got.URLs) != 3 || got.URLs[0] != "http://am-0:9093" || got.URL != "" {
+		t.Fatalf("url + urls should merge into 3 peers: %+v %v", got, err)
+	}
+	if _, err := check(Channel{Name: "am", Type: ChannelAlertmanager}); err == nil {
+		t.Fatal("alertmanager without urls accepted")
+	}
+	if _, err := check(Channel{Name: "am", Type: ChannelAlertmanager, URLs: []string{"am-1:9093"}}); err == nil {
+		t.Fatal("peer without http:// accepted")
+	}
+}

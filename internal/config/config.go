@@ -43,6 +43,76 @@ type Config struct {
 	Metrics MetricsConfig `yaml:"metrics"`
 	// Clusters is the list of ClickHouse clusters the tool can reach.
 	Clusters []Cluster `yaml:"clusters"`
+	// Pro configures the team features (alerts, shared views, audit log,
+	// reports). They are free; the block keeps its historical name.
+	Pro ProConfig `yaml:"pro"`
+}
+
+// ProConfig is the pro: block (team features, all free).
+type ProConfig struct {
+	// DataDir holds what the Pro features save: alert rules, shared views
+	// and dashboards, report schedules, and the audit log. Default ./clickview-data.
+	DataDir string `yaml:"data_dir,omitempty"`
+	// PublicURL is how people reach this clickview, for links in alerts and
+	// reports (e.g. https://clickview.example.com). Optional.
+	PublicURL string `yaml:"public_url,omitempty"`
+	// Audit controls the audit log kept on disk.
+	Audit AuditConfig `yaml:"audit"`
+	// SMTP sends email for alerts and reports.
+	SMTP *SMTPConfig `yaml:"smtp,omitempty"`
+	// Channels are the places alerts and reports can be sent. They live in
+	// the config, not the UI, because their URLs and keys are secrets.
+	Channels []Channel `yaml:"channels,omitempty"`
+}
+
+// AuditConfig is the pro.audit: block.
+type AuditConfig struct {
+	// RetentionDays: entries older than this are deleted. Default 90.
+	RetentionDays int `yaml:"retention_days,omitempty"`
+	// LogReads also records read-only queries from the SQL console
+	// (not the UI's own page queries). Default false: only changes.
+	LogReads bool `yaml:"log_reads,omitempty"`
+}
+
+// SMTPConfig is the pro.smtp: block.
+type SMTPConfig struct {
+	Host         string `yaml:"host"`
+	Port         int    `yaml:"port,omitempty"` // default 587
+	Username     string `yaml:"username,omitempty"`
+	Password     string `yaml:"password,omitempty"`
+	PasswordFile string `yaml:"password_file,omitempty"`
+	From         string `yaml:"from"`
+	// TLS: "starttls" (default), "tls" (port 465) or "none" (local relay only).
+	TLS string `yaml:"tls,omitempty"`
+}
+
+// Channel types.
+const (
+	ChannelSlack        = "slack"        // Slack incoming webhook URL
+	ChannelWebhook      = "webhook"      // any URL, receives a JSON POST
+	ChannelEmail        = "email"        // needs pro.smtp
+	ChannelPagerDuty    = "pagerduty"    // Events API v2 routing key
+	ChannelAlertmanager = "alertmanager" // Prometheus Alertmanager base URL
+)
+
+// Channel is one destination for alerts and reports.
+type Channel struct {
+	Name string `yaml:"name"`
+	Type string `yaml:"type"`
+	// URL of a Slack incoming webhook or of any webhook.
+	URL     string `yaml:"url,omitempty"`
+	URLFile string `yaml:"url_file,omitempty"`
+	// URLs lists every peer of an Alertmanager cluster (type alertmanager).
+	// Each alert goes to all of them; the peers de-duplicate. url alone works too.
+	URLs []string `yaml:"urls,omitempty"`
+	// To lists email addresses (type email).
+	To []string `yaml:"to,omitempty"`
+	// RoutingKey of a PagerDuty Events API v2 integration.
+	RoutingKey     string `yaml:"routing_key,omitempty"`
+	RoutingKeyFile string `yaml:"routing_key_file,omitempty"`
+	// Labels are added to every alert sent to Alertmanager (type alertmanager),
+	// for routing: team, severity, env…
+	Labels map[string]string `yaml:"labels,omitempty"`
 }
 
 // Roles a UI user can have. Each one includes everything the one before allows.
@@ -234,6 +304,9 @@ func Parse(raw []byte) (*Config, error) {
 	if err := c.loadAuth(); err != nil {
 		return nil, err
 	}
+	if err := c.Pro.check(); err != nil {
+		return nil, err
+	}
 	if c.Queries.RefreshInterval.Duration == 0 {
 		c.Queries.RefreshInterval.Duration = 5 * time.Second
 	}
@@ -403,4 +476,85 @@ func (c *Config) Cluster(name string) (*Cluster, bool) {
 		}
 	}
 	return nil, false
+}
+
+// check fills in pro: defaults and validates channels.
+func (p *ProConfig) check() error {
+	if p.DataDir == "" {
+		p.DataDir = "./clickview-data"
+	}
+	p.PublicURL = strings.TrimRight(p.PublicURL, "/")
+	if p.Audit.RetentionDays <= 0 {
+		p.Audit.RetentionDays = 90
+	}
+	if p.SMTP != nil {
+		if p.SMTP.Host == "" || p.SMTP.From == "" {
+			return fmt.Errorf("config: pro.smtp needs host and from")
+		}
+		if p.SMTP.Port == 0 {
+			p.SMTP.Port = 587
+		}
+		switch p.SMTP.TLS {
+		case "":
+			p.SMTP.TLS = "starttls"
+		case "starttls", "tls", "none":
+		default:
+			return fmt.Errorf("config: pro.smtp.tls must be starttls, tls or none")
+		}
+		if err := readSecret(&p.SMTP.Password, p.SMTP.PasswordFile, "pro.smtp.password_file"); err != nil {
+			return err
+		}
+	}
+	seen := map[string]bool{}
+	for i := range p.Channels {
+		ch := &p.Channels[i]
+		if ch.Name == "" || seen[ch.Name] {
+			return fmt.Errorf("config: pro.channels #%d: a unique name is required", i+1)
+		}
+		seen[ch.Name] = true
+		if err := readSecret(&ch.URL, ch.URLFile, "pro.channels "+ch.Name+" url_file"); err != nil {
+			return err
+		}
+		if err := readSecret(&ch.RoutingKey, ch.RoutingKeyFile, "pro.channels "+ch.Name+" routing_key_file"); err != nil {
+			return err
+		}
+		switch ch.Type {
+		case ChannelSlack, ChannelWebhook:
+			if !httpURL(ch.URL) {
+				return fmt.Errorf("config: pro.channels %s: url must be an http(s) URL", ch.Name)
+			}
+		case ChannelAlertmanager:
+			if ch.URL != "" {
+				ch.URLs = append([]string{ch.URL}, ch.URLs...)
+				ch.URL = ""
+			}
+			if len(ch.URLs) == 0 {
+				return fmt.Errorf("config: pro.channels %s: alertmanager needs urls: [one per peer]", ch.Name)
+			}
+			for _, u := range ch.URLs {
+				if !httpURL(u) {
+					return fmt.Errorf("config: pro.channels %s: %q is not an http(s) URL", ch.Name, u)
+				}
+			}
+		case ChannelEmail:
+			if len(ch.To) == 0 {
+				return fmt.Errorf("config: pro.channels %s: email needs to: [addresses]", ch.Name)
+			}
+			if p.SMTP == nil {
+				return fmt.Errorf("config: pro.channels %s: email needs a pro.smtp block", ch.Name)
+			}
+		case ChannelPagerDuty:
+			if ch.RoutingKey == "" {
+				return fmt.Errorf("config: pro.channels %s: pagerduty needs routing_key", ch.Name)
+			}
+		default:
+			return fmt.Errorf("config: pro.channels %s: type must be slack, webhook, email, pagerduty or alertmanager", ch.Name)
+		}
+	}
+	return nil
+}
+
+func httpURL(s string) bool {
+	u, err := url.Parse(s)
+	return err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Host != ""
 }

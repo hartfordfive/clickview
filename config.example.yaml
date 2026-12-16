@@ -60,6 +60,44 @@ metrics:
   # system.metrics / events / asynchronous_metrics are NOT repeated: enable
   # ClickHouse's own <prometheus> endpoint for those (see README).
 
+# ---- Team features (optional settings) ---------------------------------
+# Alerts, saved views and dashboards, the audit log, scheduled reports and
+# the Fleet page are free and always on. This block only says where their
+# data is kept and where alerts and reports are sent. See docs/TEAM.md.
+#
+# pro:
+#   data_dir: ./clickview-data         # alerts, views, reports, audit log (JSON files)
+#   public_url: https://clickview.example.com   # links in alerts and reports
+#   audit:
+#     retention_days: 90
+#     log_reads: false                 # true also records SELECTs from the SQL console
+#   smtp:                              # only needed for email channels
+#     host: smtp.example.com
+#     port: 587
+#     username: clickview@example.com
+#     password_file: /run/secrets/smtp-password
+#     from: "clickview <clickview@example.com>"
+#   channels:                          # where alerts and reports can go
+#     - name: ops-slack
+#       type: slack
+#       url: ${SLACK_WEBHOOK_URL}
+#     - name: oncall
+#       type: pagerduty
+#       routing_key: ${PAGERDUTY_ROUTING_KEY}
+#     - name: alertmanager               # alerts only; routed by your Alertmanager config
+#       type: alertmanager
+#       urls:                            # every peer of the cluster; each alert goes to all of them
+#         - http://alertmanager-0:9093     # user:password@ in a URL for basic auth
+#         - http://alertmanager-1:9093
+#         - http://alertmanager-2:9093
+#       labels: { team: data, severity: critical }
+#     - name: dba-team
+#       type: email
+#       to: [dba@example.com]
+#     - name: automation
+#       type: webhook
+#       url: https://hooks.example.com/clickview
+
 clusters:
   - name: prod
     description: Production analytics

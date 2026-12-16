@@ -63,3 +63,6 @@ Thumbs.db
 
 # ---- Local Claude Code settings
 .claude/settings.local.json
+
+# ---- clickview team-feature data (alerts, views, reports, audit log)
+/clickview-data/
