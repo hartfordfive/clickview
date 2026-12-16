@@ -9,7 +9,7 @@ import (
 )
 
 // View is a saved Explore search: table, filter, time range, columns and
-// runtime fields. Shared views are visible to everyone; private ones only
+// dynamic fields. Shared views are visible to everyone; private ones only
 // to their owner.
 type View struct {
 	ID            string          `json:"id"`
@@ -20,11 +20,29 @@ type View struct {
 	Range         string          `json:"range,omitempty"` // 15m 1h 24h 7d 30d all
 	TimeField     string          `json:"time_field,omitempty"`
 	Columns       []string        `json:"columns,omitempty"`
-	RuntimeFields json.RawMessage `json:"runtime_fields,omitempty"` // as the Explore page stores them
+	DynamicFields json.RawMessage `json:"dynamic_fields,omitempty"` // as the Explore page stores them
 	Shared        bool            `json:"shared"`
 	Owner         string          `json:"owner"`
 	Created       time.Time       `json:"created"`
 	Updated       time.Time       `json:"updated"`
+}
+
+// UnmarshalJSON also reads "runtime_fields", the name dynamic fields had
+// before 0.2.0, so views saved or sent under the old name keep their fields.
+func (v *View) UnmarshalJSON(b []byte) error {
+	type plain View
+	var w struct {
+		plain
+		RuntimeFields json.RawMessage `json:"runtime_fields"`
+	}
+	if err := json.Unmarshal(b, &w); err != nil {
+		return err
+	}
+	*v = View(w.plain)
+	if len(v.DynamicFields) == 0 && len(w.RuntimeFields) > 0 {
+		v.DynamicFields = w.RuntimeFields
+	}
+	return nil
 }
 
 // Dashboard is a grid of panels, each one a read-only query.
@@ -69,8 +87,8 @@ func (p *Pro) ValidateView(v *View) error {
 	if !slices.Contains(ranges, v.Range) {
 		return fmt.Errorf("unknown range %q", v.Range)
 	}
-	if len(v.RuntimeFields) > 0 && !json.Valid(v.RuntimeFields) {
-		return fmt.Errorf("runtime_fields is not JSON")
+	if len(v.DynamicFields) > 0 && !json.Valid(v.DynamicFields) {
+		return fmt.Errorf("dynamic_fields is not JSON")
 	}
 	return nil
 }

@@ -25,7 +25,7 @@ no license key.
   remove duplicates), add custom `labels` for routing, and re-send firing
   alerts on every check so silences, grouping and inhibition work.
 - **Saved views in Explore**: save a search (table, filter, time range,
-  columns, runtime fields) as private or shared, and open a shared one from a
+  columns, dynamic fields) as private or shared, and open a shared one from a
   link (`#/<cluster>/explore?view=<id>`).
 - **Dashboards page**: up to 30 SQL panels (number, table, bars, line) with a
   dashboard time range (`{range}` in panel queries), shared with the team.
@@ -53,6 +53,8 @@ no license key.
 - The sidebar has a Fleet link at the top and a new "Team" group (Dashboards,
   Alerts, Reports, Audit log).
 - Team-feature API routes always return lists as `[]`, never `null`.
+- "Runtime fields" in Explore are now called "dynamic fields". Saved views
+  store them as `dynamic_fields`; views saved as `runtime_fields` still open.
 
 ## [0.1.0] - 2026-11-28
 

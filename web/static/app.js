@@ -138,7 +138,7 @@ const oneLine = (sql, n = 160) => { const s = String(sql || "").replace(/\s+/g, 
 //   clickview.prefs                    page choices: filters, checkboxes, ranges, limits, refresh…
 //   clickview.consoleTabs              SQL console tabs
 //   clickview.history                  SQL console history (last 40)
-//   clickview.rf.<cluster>.<db>.<t>    runtime fields of a table (Explore)
+//   clickview.rf.<cluster>.<db>.<t>    dynamic fields of a table (Explore)
 //   clickview.cols.<cluster>.<db>.<t>  columns shown for a table (Explore)
 //   clickview.explore.<cluster>        last table opened in Explore
 //   clickview.time.<cluster>.<db>.<t>  time field chosen for a table (Explore; "" = none)
@@ -218,7 +218,7 @@ const PREF_SCHEMA = [
   { re: /^clickview\.prefs$/, ok: (v) => v && typeof v === "object" && !Array.isArray(v) && Object.values(v).every((x) => ["string", "number", "boolean"].includes(typeof x) || x === null || (typeof x === "object" && JSON.stringify(x).length < 2000)), what: "page preferences" },
   { re: /^clickview\.consoleTabs$/, ok: (v) => v && Array.isArray(v.tabs) && v.tabs.length <= MAX_TABS && v.tabs.every((t) => typeof t.id === "string" && typeof t.name === "string" && typeof t.sql === "string"), what: "SQL console tabs" },
   { re: /^clickview\.history$/, ok: (v) => Array.isArray(v) && v.length <= 100 && v.every((x) => typeof x === "string"), what: "SQL console history" },
-  { re: /^clickview\.rf\.[^.]+\.[^.]+\..+$/, ok: (v) => Array.isArray(v) && v.length <= 200 && v.every((f) => ident_(f.name) && typeof f.expr === "string" && f.expr.length < 5000 && (f.type ?? "") in RF_TYPES), what: "runtime fields" },
+  { re: /^clickview\.rf\.[^.]+\.[^.]+\..+$/, ok: (v) => Array.isArray(v) && v.length <= 200 && v.every((f) => ident_(f.name) && typeof f.expr === "string" && f.expr.length < 5000 && (f.type ?? "") in RF_TYPES), what: "dynamic fields" },
   { re: /^clickview\.cols\.[^.]+\.[^.]+\..+$/, ok: (v) => Array.isArray(v) && v.every((x) => typeof x === "string"), what: "Explore columns" },
   { re: /^clickview\.explore\.[^.]+$/, ok: (v) => typeof v === "string" && v.length < 600, what: "last Explore table" },
   { re: /^clickview\.time\.[^.]+\.[^.]+\..+$/, ok: (v) => typeof v === "string" && v.length < 300, what: "Explore time fields" },
@@ -310,7 +310,7 @@ function showSettings() {
   const rows = Object.entries(sum).map(([k, n]) => `<tr><td>${esc(k)}</td><td class="num">${fmtNum(n)}</td></tr>`).join("") || `<tr><td colspan="2" class="muted">Nothing saved yet.</td></tr>`;
   modal({ title: "Settings & backup", wide: false, body: `
     <p>clickview remembers your choices in <b>this browser</b> (localStorage): filters and checkboxes on every page, time ranges and row limits,
-      auto-refresh intervals, SQL console tabs and history, and the runtime fields and columns of Explore.</p>
+      auto-refresh intervals, SQL console tabs and history, and the dynamic fields and columns of Explore.</p>
     <table class="feat"><thead><tr><th>Saved here</th><th class="num">Items</th></tr></thead><tbody>${rows}</tbody></table>
     <h4>Export</h4>
     <p class="small">Downloads a JSON file you can keep as a backup or load in another browser. It <b>never contains credentials</b>:
@@ -325,7 +325,7 @@ function showSettings() {
       <button id="imp-go" disabled>Import</button></div>
     <div id="imp-out"></div>`,
     buttons: [{ label: "Reset all…", cls: "danger", onClick: async () => {
-      if (!(await confirmDialog("Reset clickview settings", "<p>Forget every saved preference, console tab, history entry and runtime field in this browser? Export first if you may want them back.</p>", "Reset"))) return false;
+      if (!(await confirmDialog("Reset clickview settings", "<p>Forget every saved preference, console tab, history entry and dynamic field in this browser? Export first if you may want them back.</p>", "Reset"))) return false;
       clearSettings(); location.reload();
     } }, { label: "⤓ Export", cls: "primary", onClick: () => { exportSettings(); return false; } }, { label: "Close" }] });
   let parsed = null;
@@ -2531,9 +2531,9 @@ async function ttlTab(db, t) {
   return h;
 }
 
-// ---------------------------------------------------------------- explore + runtime fields
+// ---------------------------------------------------------------- explore + dynamic fields
 //
-// Browse a table's rows, like Kibana Discover. "Runtime fields" are named
+// Browse a table's rows, like Kibana Discover. "Dynamic fields" are named
 // ClickHouse expressions kept in this browser (localStorage), never on the
 // server: they are added to the generated SELECT as `expr AS name`, so they
 // can be shown, filtered on (WHERE can use the alias) and grouped by.
@@ -2573,19 +2573,19 @@ async function renderExplore(el, query) {
     AND (engine LIKE '%MergeTree%' OR engine IN ('Distributed', 'Memory', 'Log', 'TinyLog', 'StripeLog') OR engine LIKE '%View') ORDER BY database, name`);
   const names = tables.map((t) => `${t.database}.${t.name}`);
   const initial = query.get("table") || localStorage.getItem(`clickview.explore.${state.cluster.name}`) || names.find((n) => /otel_logs$/.test(n)) || names[0] || "";
-  el.innerHTML = pageHead("Explore", `<span class="badge" title="Runtime fields live in this browser only: nothing is changed on the server">runtime fields: browser only</span>`) + `
+  el.innerHTML = pageHead("Explore", `<span class="badge" title="Dynamic fields live in this browser only: nothing is changed on the server">dynamic fields: browser only</span>`) + `
     <div class="toolbar">
       <input type="text" id="ex-table" list="ex-list" value="${esc(initial)}" placeholder="database.table" style="min-width:260px">
       <datalist id="ex-list">${names.map((n) => `<option value="${esc(n)}">`).join("")}</datalist>
       <label class="check" title="Time field used by the time range, the histogram and the sort">🕑 <select id="ex-time" style="max-width:190px"></select></label>
       <select id="ex-range" title="Time range on the table's time column">${Object.keys(EX_RANGES).map((r) => `<option value="${r}" ${r === ui.range ? "selected" : ""}>${r === "all" ? "all time" : "last " + r}</option>`).join("")}</select>
-      <input type="search" id="ex-where" value="${esc(ui.where)}" placeholder="WHERE …  e.g. SeverityText = 'ERROR' AND latency_ms > 200 (runtime fields allowed)" style="flex:1;min-width:320px;font-family:var(--mono)">
+      <input type="search" id="ex-where" value="${esc(ui.where)}" placeholder="WHERE …  e.g. SeverityText = 'ERROR' AND latency_ms > 200 (dynamic fields allowed)" style="flex:1;min-width:320px;font-family:var(--mono)">
       <label class="check" title="Rows to show (up to 5,000)">rows <select id="ex-limit">${[50, 100, 250, 500, 1000, 2000, 5000].map((n) => `<option ${n === ui.limit ? "selected" : ""}>${n}</option>`).join("")}</select></label>
       <button class="primary" id="ex-go">Search</button>
       <span id="ex-pro" style="display:contents"></span>
     </div>
     <div class="explore">
-      <div class="panel ex-fields"><div class="ex-fields-head"><h2 style="margin:0">Fields</h2><button class="sm primary" id="ex-add">+ Runtime field</button></div><div id="ex-fields"></div></div>
+      <div class="panel ex-fields"><div class="ex-fields-head"><h2 style="margin:0">Fields</h2><button class="sm primary" id="ex-add">+ Dynamic field</button></div><div id="ex-fields"></div></div>
       <div style="min-width:0">
         <div class="panel" id="ex-hist-panel" style="padding:10px 14px"><div class="muted small" id="ex-meta"></div><div class="spark" id="ex-hist" style="height:56px"></div><div class="muted small" id="ex-hist-axis" style="display:flex;justify-content:space-between"></div></div>
         <div id="ex-results"></div>
@@ -2598,15 +2598,15 @@ async function renderExplore(el, query) {
   const timeCond = () => (timeCol && EX_RANGES[ui.range] ? `${ident(timeCol)} >= now() - INTERVAL ${EX_RANGES[ui.range]}` : "");
   const whereSQL = (extra = "") => [timeCond(), ui.where ? `(${ui.where})` : "", extra].filter(Boolean).join(" AND ") || "1";
   const rfSelect = (list = rf) => list.map((f) => `${castExpr(f.expr, f.type)} AS ${ident(f.name)}`);
-  // ClickHouse allows aliases in WHERE, so every runtime field is defined in
+  // ClickHouse allows aliases in WHERE, so every dynamic field is defined in
   // every query (unused ones cost nothing) and the WHERE box can use them.
 
 
-  // ---- time field: any Date/DateTime column, or a runtime field typed DateTime.
+  // ---- time field: any Date/DateTime column, or a dynamic field typed DateTime.
   const timeKey = () => `clickview.time.${state.cluster.name}.${db}.${t}`;
   const timeChoices = () => [
     ...cols.filter((c) => isTime(c.type)).map((c) => ({ name: c.name, type: c.type, sk: c.sk })),
-    ...rf.filter((f) => f.type === "DateTime").map((f) => ({ name: f.name, type: "DateTime (runtime field)", runtime: true })),
+    ...rf.filter((f) => f.type === "DateTime").map((f) => ({ name: f.name, type: "DateTime (dynamic field)", dynamic: true })),
   ];
   // Saved choice for this table, else the time column of the sorting key,
   // else a usual name (Timestamp, event_time, ts…), else the first one; "" = none.
@@ -2616,26 +2616,26 @@ async function renderExplore(el, query) {
     if (saved === "") return null;
     if (saved && ch.some((c) => c.name === saved)) return saved;
     const usual = /^(timestamp|event_time|eventtime|time|ts|datetime|date|event_date|created_at|created|log_time)$/i;
-    return (ch.find((c) => c.sk && !c.runtime) || ch.find((c) => usual.test(c.name)) || ch[0])?.name || null;
+    return (ch.find((c) => c.sk && !c.dynamic) || ch.find((c) => usual.test(c.name)) || ch[0])?.name || null;
   };
   const drawTimePicker = () => {
     const ch = timeChoices();
     $("#ex-time").innerHTML = ch.map((c) => `<option value="${esc(c.name)}" ${c.name === timeCol ? "selected" : ""}>${esc(c.name)} · ${esc(c.type)}</option>`).join("") +
       `<option value="" ${timeCol ? "" : "selected"}>no time field</option>`;
     $("#ex-time").disabled = !ch.length;
-    $("#ex-time").title = ch.length ? "Time field used by the time range, the histogram and the sort" : "This table has no Date/DateTime column (a runtime field typed DateTime also works)";
+    $("#ex-time").title = ch.length ? "Time field used by the time range, the histogram and the sort" : "This table has no Date/DateTime column (a dynamic field typed DateTime also works)";
     $("#ex-range").disabled = !timeCol;
     $("#ex-range").title = timeCol ? `Time range on ${timeCol}` : "No time field: the time range does not apply";
   };
 
   const drawFields = () => {
-    const item = (name, type, runtime) => `<div class="ex-field">
+    const item = (name, type, dynamic) => `<div class="ex-field">
       <label class="check" title="${esc(type)}"><input type="checkbox" data-show="${esc(name)}" ${shown.has(name) ? "checked" : ""}>
         <span class="mono ex-fname">${esc(name)}</span></label>
-      <span class="ex-factions">${runtime ? `<span class="badge" title="${esc(runtime.expr)}">runtime</span><button class="icon" data-rfedit="${esc(name)}" title="Edit">✎</button>` : ""}
+      <span class="ex-factions">${dynamic ? `<span class="badge" title="${esc(dynamic.expr)}">dynamic</span><button class="icon" data-rfedit="${esc(name)}" title="Edit">✎</button>` : ""}
         <button class="icon" data-top="${esc(name)}" title="Top values / stats">▤</button></span>
-      <div class="sub">${runtime ? esc(RF_TYPES[runtime.type] === "as is" ? "expression" : RF_TYPES[runtime.type]) : typePill(type)}</div></div>`;
-    $("#ex-fields").innerHTML = (rf.length ? `<div class="nav-sep" style="margin-left:0">Runtime fields</div>` + rf.map((f) => item(f.name, f.type, f)).join("") : `<p class="muted small">No runtime fields yet. Add one to pull a value out of a column at query time: a number out of a log line, a JSON key, a map entry…</p>`) +
+      <div class="sub">${dynamic ? esc(RF_TYPES[dynamic.type] === "as is" ? "expression" : RF_TYPES[dynamic.type]) : typePill(type)}</div></div>`;
+    $("#ex-fields").innerHTML = (rf.length ? `<div class="nav-sep" style="margin-left:0">Dynamic fields</div>` + rf.map((f) => item(f.name, f.type, f)).join("") : `<p class="muted small">No dynamic fields yet. Add one to pull a value out of a column at query time: a number out of a log line, a JSON key, a map entry…</p>`) +
       `<div class="nav-sep" style="margin-left:0">Columns</div>` + cols.map((c) => item(c.name, c.type)).join("");
     $$("[data-show]").forEach((c) => (c.onchange = () => { c.checked ? shown.add(c.dataset.show) : shown.delete(c.dataset.show); localStorage.setItem(colsKey(db, t), JSON.stringify([...shown])); search(); }));
     $$("[data-rfedit]").forEach((b) => (b.onclick = () => editField(rf.find((f) => f.name === b.dataset.rfedit))));
@@ -2651,7 +2651,7 @@ async function renderExplore(el, query) {
     cols = await sql(`SELECT name, type, is_in_sorting_key AS sk FROM system.columns WHERE database = ${lit(db)} AND table = ${lit(t)} ORDER BY position`);
     if (!cols.length) { $("#ex-results").innerHTML = `<div class="err-box">No table ${esc(v)} on the connected node.</div>`; return; }
     rf = loadRF(db, t);
-    // The WHERE box is remembered per table: it often uses that table's runtime fields.
+    // The WHERE box is remembered per table: it often uses that table's dynamic fields.
     $("#ex-where").value = prefs.get(`explore.where:${state.cluster.name}.${db}.${t}`, "");
     timeCol = pickTime();
     drawTimePicker();
@@ -2685,7 +2685,7 @@ async function renderExplore(el, query) {
       const d = r.data;
       const rows = d.data;
       $("#ex-meta").textContent = `${fmtNum(rows.length)} rows shown${d.rows_before_limit_at_least ? ` of ≥ ${fmtNum(d.rows_before_limit_at_least)} matching` : ""} · read ${fmtQty(d.statistics?.rows_read)} rows (${fmtBytes(d.statistics?.bytes_read)}) in ${fmtDurMs((d.statistics?.elapsed || 0) * 1000)}`;
-      // Time column first, then the runtime fields (what you are exploring), then the other columns.
+      // Time column first, then the dynamic fields (what you are exploring), then the other columns.
       const plainCols = visible.filter((n) => !rf.some((f) => f.name === n));
       const order2 = [...plainCols.filter((n) => n === timeCol), ...rf.map((f) => f.name).filter((n) => shown.has(n)), ...plainCols.filter((n) => n !== timeCol)];
       const meta = Object.fromEntries(d.meta.map((m) => [m.name, m.type]));
@@ -2704,9 +2704,9 @@ async function renderExplore(el, query) {
     }
   };
 
-  // Rows over time for the current filter (runtime fields allowed in it).
+  // Rows over time for the current filter (dynamic fields allowed in it).
   const histogram = async () => {
-    // A subquery defines the runtime fields so the WHERE box can use them.
+    // A subquery defines the dynamic fields so the WHERE box can use them.
     const from = `(SELECT ${[rf.some((f) => f.name === timeCol) ? "" : ident(timeCol), ...rfSelect()].filter(Boolean).join(", ")} FROM ${fq(db, t)} WHERE ${whereSQL()})`;
     const span = EX_RANGES[ui.range] ? ui.range : "all";
     let step = { "15m": 30, "1h": 60, "24h": 1800, "7d": 3 * 3600, "30d": 12 * 3600 }[span], first = null, last = null;
@@ -2732,13 +2732,13 @@ async function renderExplore(el, query) {
     $("#ex-hist-axis").innerHTML = `<span>${new Date(start * 1000).toLocaleString()}</span><span>rows per ${fmtSec(step)} · peak ${fmtNum(peak)}</span><span>${new Date(end * 1000).toLocaleString()}</span>`;
   };
 
-  // Top values (or numeric stats) of a column or runtime field, for the current filter.
+  // Top values (or numeric stats) of a column or dynamic field, for the current filter.
   const topValues = async (name) => {
     const f = rf.find((x) => x.name === name);
-    // The subquery defines every runtime field, so the WHERE box can use any of them.
+    // The subquery defines every dynamic field, so the WHERE box can use any of them.
     const inner = `SELECT ${ident(name)} AS v FROM (SELECT *${rf.length ? ", " + rfSelect().join(", ") : ""} FROM ${fq(db, t)} WHERE ${whereSQL()})`;
     const body = `<div id="tv" class="loading">Counting…</div>`;
-    modal({ title: `${name}${f ? " (runtime field)" : ""}`, body, wide: true, buttons: [{ label: "Close" }] });
+    modal({ title: `${name}${f ? " (dynamic field)" : ""}`, body, wide: true, buttons: [{ label: "Close" }] });
     try {
       const [tv, st] = await Promise.all([
         sql(`SELECT ifNull(toString(v), '') AS value, count() AS c FROM (${inner} LIMIT 1000000) GROUP BY value ORDER BY c DESC LIMIT 20`),
@@ -2759,13 +2759,13 @@ async function renderExplore(el, query) {
     } catch (e) { $("#tv").className = "err-box"; $("#tv").textContent = e.message; }
   };
 
-  // The runtime field editor: template → expression → preview on 100 rows → save.
+  // The dynamic field editor: template → expression → preview on 100 rows → save.
   const editField = (orig) => {
     const strCols = cols.filter((c) => /String/.test(c.type) && !/^Map/.test(c.type));
     const mapCols = cols.filter((c) => /^Map/.test(c.type));
     const f = orig ? { ...orig } : { name: "", expr: "", type: "", tpl: "regex", src: strCols.find((c) => /body|message|msg|log/i.test(c.name))?.name || strCols[0]?.name || cols[0].name, param: RF_TEMPLATES.regex.def };
-    const p = modal({ title: orig ? `Edit runtime field ${orig.name}` : "New runtime field", wide: true, body: `
-      <p class="muted small">A runtime field is a ClickHouse expression evaluated when you search, like an Elasticsearch runtime field. It is saved in this browser for
+    const p = modal({ title: orig ? `Edit dynamic field ${orig.name}` : "New dynamic field", wide: true, body: `
+      <p class="muted small">A dynamic field is a ClickHouse expression evaluated when you search, like an Elasticsearch runtime field. It is saved in this browser for
         <b>${esc(db)}.${esc(t)}</b> only: the table is not changed. Use its name in the WHERE box, as a column, or in Top values.</p>
       <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px">
         <div class="form-row"><label>Name</label><input type="text" id="rf-name" value="${esc(f.name)}" placeholder="latency_ms" spellcheck="false"></div>
@@ -2787,7 +2787,7 @@ async function renderExplore(el, query) {
           const name = $("#rf-name").value.trim(), expr = $("#rf-expr").value.trim();
           if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) { toast("Name: letters, digits and _ only, not starting with a digit", true); return false; }
           if (cols.some((c) => c.name === name)) { toast(`${name} is already a column of the table`, true); return false; }
-          if (rf.some((x) => x.name === name && x.name !== orig?.name)) { toast(`There is already a runtime field ${name}`, true); return false; }
+          if (rf.some((x) => x.name === name && x.name !== orig?.name)) { toast(`There is already a dynamic field ${name}`, true); return false; }
           if (!expr) { toast("Expression is empty", true); return false; }
           const nf = { name, expr, type: $("#rf-type").value, tpl: $("#rf-tpl").value, src: $("#rf-src").value, param: $("#rf-param").value };
           rf = orig ? rf.map((x) => (x.name === orig.name ? nf : x)) : [...rf, nf];

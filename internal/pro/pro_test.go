@@ -256,3 +256,17 @@ func TestAlertmanagerEveryPeer(t *testing.T) {
 		t.Fatalf("all peers down: %v", err)
 	}
 }
+
+func TestViewReadsOldRuntimeFields(t *testing.T) {
+	var v View
+	if err := json.Unmarshal([]byte(`{"name":"x","runtime_fields":[{"name":"a"}]}`), &v); err != nil {
+		t.Fatal(err)
+	}
+	if string(v.DynamicFields) != `[{"name":"a"}]` || v.Name != "x" {
+		t.Fatalf("old runtime_fields not read: %+v", v)
+	}
+	out, _ := json.Marshal(v)
+	if !strings.Contains(string(out), `"dynamic_fields"`) || strings.Contains(string(out), "runtime_fields") {
+		t.Fatalf("views must be written as dynamic_fields: %s", out)
+	}
+}

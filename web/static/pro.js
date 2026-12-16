@@ -84,7 +84,7 @@ function currentSearch() {
   let columns = [];
   try { columns = JSON.parse(localStorage.getItem(colsKey(db, t)) || "[]"); } catch (_) { /* none */ }
   return {
-    table, db, t, columns, runtime_fields: loadRF(db, t),
+    table, db, t, columns, dynamic_fields: loadRF(db, t),
     where: $("#ex-where").value.trim(), range: $("#ex-range").value,
     time_field: localStorage.getItem(`clickview.time.${state.cluster.name}.${db}.${t}`) ?? ($("#ex-time").value || ""),
   };
@@ -93,7 +93,7 @@ function currentSearch() {
 // openView writes a view's settings where Explore reads them, then opens it.
 function openView(v) {
   const [db, t] = v.table.split(/\.(.*)/s);
-  saveRF(db, t, v.runtime_fields || []);
+  saveRF(db, t, v.dynamic_fields || []);
   if (v.columns?.length) localStorage.setItem(colsKey(db, t), JSON.stringify(v.columns));
   localStorage.setItem(`clickview.time.${state.cluster.name}.${db}.${t}`, v.time_field || "");
   prefs.set(`explore.where:${state.cluster.name}.${db}.${t}`, v.where || "");
@@ -115,7 +115,7 @@ async function showViews() {
     <h4 style="margin-top:16px">Save what you see now</h4>
     <div class="toolbar"><input type="text" id="vw-name" placeholder="Name, e.g. Checkout errors" style="flex:1">
       <label class="check"><input type="checkbox" id="vw-shared" checked> share with the team</label><button class="primary" id="vw-save">Save view</button></div>
-    <p class="muted small mono">${esc(cur.table)} · ${esc(cur.range)} · ${esc(cur.where || "no filter")} · ${cur.runtime_fields.length} runtime field(s), ${cur.columns.length} column(s)</p>`,
+    <p class="muted small mono">${esc(cur.table)} · ${esc(cur.range)} · ${esc(cur.where || "no filter")} · ${cur.dynamic_fields.length} dynamic field(s), ${cur.columns.length} column(s)</p>`,
     buttons: [{ label: "Close" }] });
   $$("[data-open]").forEach((a) => (a.onclick = (e) => { e.preventDefault(); $("#modal [data-close]").click(); openView(d.views.find((v) => v.id === a.dataset.open)); }));
   $$("[data-link]").forEach((b) => (b.onclick = () => {
@@ -130,7 +130,7 @@ async function showViews() {
     const name = $("#vw-name").value.trim();
     if (!name) return toast("Give the view a name", true);
     try {
-      await proApi("POST", "/api/views", { name, cluster: state.cluster.name, table: cur.table, where: cur.where, range: cur.range, time_field: cur.time_field || "", columns: cur.columns, runtime_fields: cur.runtime_fields, shared: $("#vw-shared").checked });
+      await proApi("POST", "/api/views", { name, cluster: state.cluster.name, table: cur.table, where: cur.where, range: cur.range, time_field: cur.time_field || "", columns: cur.columns, dynamic_fields: cur.dynamic_fields, shared: $("#vw-shared").checked });
       toast(`Saved “${name}”`);
       $("#modal [data-close]").click();
     } catch (e) { toast(e.message, true); }
@@ -166,7 +166,7 @@ const ALERT_TEMPLATES = () => [
 function alertFromSearch() {
   const s = currentSearch();
   if (!s.db) return;
-  const rf = s.runtime_fields.map((f) => `${castExpr(f.expr, f.type)} AS ${ident(f.name)}`);
+  const rf = s.dynamic_fields.map((f) => `${castExpr(f.expr, f.type)} AS ${ident(f.name)}`);
   const time = s.time_field ? `${ident(s.time_field)} >= now() - INTERVAL 5 MINUTE` : "";
   const where = [time, s.where ? `(${s.where})` : ""].filter(Boolean).join(" AND ") || "1";
   const q = `${rf.length ? "WITH " + rf.join(", ") + "\n" : ""}SELECT count() FROM ${fq(s.db, s.t)}\nWHERE ${where}`;

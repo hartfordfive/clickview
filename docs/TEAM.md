@@ -57,7 +57,7 @@ failed queries, stuck mutations. Operators and admins create alerts; viewers
 can see them. From Explore, "Alert on this search" pre-fills a count rule.
 
 ### Saved views and dashboards
-Explore searches (table, filter, time range, columns, runtime fields) can be
+Explore searches (table, filter, time range, columns, dynamic fields) can be
 saved as private or shared. Shared views are listed for everyone and open from
 a link (`#/prod/explore?view=v_…`). Dashboards are up to 30 SQL panels
 (number, table, bars, line). `{range}` in a panel query becomes the dashboard's
