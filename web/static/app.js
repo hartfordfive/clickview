@@ -2582,6 +2582,7 @@ async function renderExplore(el, query) {
       <input type="search" id="ex-where" value="${esc(ui.where)}" placeholder="WHERE …  e.g. SeverityText = 'ERROR' AND latency_ms > 200 (runtime fields allowed)" style="flex:1;min-width:320px;font-family:var(--mono)">
       <label class="check" title="Rows to show (up to 5,000)">rows <select id="ex-limit">${[50, 100, 250, 500, 1000, 2000, 5000].map((n) => `<option ${n === ui.limit ? "selected" : ""}>${n}</option>`).join("")}</select></label>
       <button class="primary" id="ex-go">Search</button>
+      <span id="ex-pro" style="display:contents"></span>
     </div>
     <div class="explore">
       <div class="panel ex-fields"><div class="ex-fields-head"><h2 style="margin:0">Fields</h2><button class="sm primary" id="ex-add">+ Runtime field</button></div><div id="ex-fields"></div></div>
@@ -2859,12 +2860,15 @@ async function renderExplore(el, query) {
   $("#ex-limit").onchange = search;
   $("#ex-table").onchange = loadTable;
   $("#ex-table").onkeydown = (e) => { if (e.key === "Enter") loadTable(); };
+  exploreProTools();
+  if (await loadViewFromLink(query)) return;
   await loadTable();
 }
 
 // ---------------------------------------------------------------- boot
 
 const PAGES = {
+  fleet: { title: "Fleet", render: renderFleet },
   overview: { title: "Overview", render: renderOverview },
   explore: { title: "Explore", render: renderExplore },
   nodes: { title: "Nodes", render: renderNodes },
@@ -2879,6 +2883,10 @@ const PAGES = {
   console: { title: "SQL console", render: renderConsole },
   backups: { title: "Backups", render: renderBackups },
   settings: { title: "Settings", render: renderSettings },
+  dashboards: { title: "Dashboards", render: renderDashboards },
+  alerts: { title: "Alerts", render: renderAlerts },
+  reports: { title: "Reports", render: renderReports },
+  audit: { title: "Audit log", render: renderAudit },
 };
 
 async function boot() {
