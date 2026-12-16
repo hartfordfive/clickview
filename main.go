@@ -19,6 +19,7 @@ import (
 	"clickview/internal/ch"
 	"clickview/internal/config"
 	"clickview/internal/metrics"
+	"clickview/internal/pro"
 	"clickview/internal/server"
 	"clickview/internal/topology"
 	"clickview/web"
@@ -109,6 +110,15 @@ func run(args []string) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	// Team features (alerts, reports, shared views, audit log): their data
+	// lives under pro.data_dir.
+	proFeatures, err := pro.New(&cfg.Pro, clients)
+	if err != nil {
+		slog.Error("pro", "err", err)
+		return 1
+	}
+	proFeatures.Run(ctx)
+
 	topo := topology.NewResolver()
 	var poller *metrics.Poller
 	if cfg.Metrics.IsEnabled() {
@@ -124,7 +134,7 @@ func run(args []string) int {
 	}
 	srv := &http.Server{
 		Addr:              cfg.Listen,
-		Handler:           server.New(cfg, clients, poller, topo, web.Static()).Handler(),
+		Handler:           server.New(cfg, clients, poller, topo, web.Static(), proFeatures).Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       60 * time.Second,
 		WriteTimeout:      slowest + 30*time.Second,

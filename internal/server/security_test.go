@@ -12,6 +12,7 @@ import (
 	"clickview/internal/ch"
 	"clickview/internal/config"
 	"clickview/internal/metrics"
+	"clickview/internal/pro"
 	"clickview/internal/sqlguard"
 	"clickview/internal/topology"
 )
@@ -62,7 +63,14 @@ func (f *fakeCH) handler(w http.ResponseWriter, r *http.Request) {
 		io.WriteString(w, `{"meta":[],"data":[],"rows":0}`)
 		return
 	}
-	io.WriteString(w, `{"meta":[{"name":"x","type":"UInt8"}],"data":[{"x":1}],"rows":1}`)
+	switch r.URL.Query().Get("default_format") {
+	case "JSONCompact":
+		io.WriteString(w, `{"meta":[{"name":"x","type":"UInt8"}],"data":[[1]],"rows":1}`)
+	case "CSVWithNames":
+		io.WriteString(w, "x\n1\n")
+	default:
+		io.WriteString(w, `{"meta":[{"name":"x","type":"UInt8"}],"data":[{"x":1}],"rows":1}`)
+	}
 }
 
 func (f *fakeCH) seen() []string {
@@ -72,6 +80,13 @@ func (f *fakeCH) seen() []string {
 }
 
 func testServer(t *testing.T, extra string) (http.Handler, *fakeCH) {
+	t.Helper()
+	h, f, _ := testServerPro(t, extra)
+	return h, f
+}
+
+// testServerPro is testServer that also returns the team features; their data goes to a temp dir.
+func testServerPro(t *testing.T, extra string) (http.Handler, *fakeCH, *pro.Pro) {
 	t.Helper()
 	f := &fakeCH{}
 	srv := httptest.NewServer(http.HandlerFunc(f.handler))
@@ -90,7 +105,12 @@ func testServer(t *testing.T, extra string) (http.Handler, *fakeCH) {
 	}
 	static := fstest.MapFS{"index.html": {Data: []byte("<html></html>")}}
 	topo := topology.NewResolver()
-	return New(cfg, clients, metrics.NewPoller(nil, topo, cfg.Metrics), topo, static).Handler(), f
+	cfg.Pro.DataDir = t.TempDir()
+	p, err := pro.New(&cfg.Pro, clients)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return New(cfg, clients, metrics.NewPoller(nil, topo, cfg.Metrics), topo, static, p).Handler(), f, p
 }
 
 func do(h http.Handler, method, path, user, pass, body string, hdr map[string]string) *httptest.ResponseRecorder {
