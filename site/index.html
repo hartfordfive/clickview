@@ -50,7 +50,7 @@
         "applicationCategory": "DeveloperApplication",
         "applicationSubCategory": "Database monitoring",
         "operatingSystem": "Linux, macOS, Windows",
-        "softwareVersion": "0.1.0",
+        "softwareVersion": "0.2.0",
         "license": "https://www.apache.org/licenses/LICENSE-2.0",
         "isAccessibleForFree": true,
         "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
@@ -92,6 +92,7 @@
       <a href="#features">Features</a>
       <a href="#tour">Tour</a>
       <a href="#safety">Roles &amp; safety</a>
+      <a href="#team">Team features</a>
       <a href="#install">Install</a>
     </nav>
     <div class="nav-right">
@@ -114,7 +115,7 @@
   <div class="wrap hero-grid">
     <div>
       <div class="pill-row">
-        <span class="pill"><span class="dot"></span>v0.1.0</span>
+        <span class="pill"><span class="dot"></span>v0.2.0</span>
         <span class="pill">single Go binary</span>
         <span class="pill">Apache 2.0</span>
       </div>
@@ -466,7 +467,7 @@
           <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg><span><b>Credentials stay server-side</b>, sent in headers, never in URLs.</span></li>
           <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg><span><b>CSRF and DNS-rebinding checks</b>, strict CSP, no inline scripts.</span></li>
           <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg><span><b>Login throttling:</b> 10 failures per IP per 5 minutes, constant-time compare.</span></li>
-          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg><span><b>Audit log</b> of every statement that is not a read.</span></li>
+          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg><span><b>Every write is logged</b> in the server log and in a searchable audit log page.</span></li>
         </ul>
       </div>
       <div class="card reveal">
@@ -491,8 +492,52 @@
   </div>
 </section>
 
+<!-- ───────────────────────── TEAM FEATURES ───────────────────────── -->
+<section class="section alt" id="team">
+  <div class="wrap">
+    <div class="section-head reveal">
+      <span class="eyebrow">Team features</span>
+      <h2>Everything is free. For one engineer or the whole team.</h2>
+      <p>clickview has no paid edition and no license key. Alerts, dashboards, reports, an audit trail and a fleet view are built in, open source and on for everyone, with as many clusters as you like.</p>
+    </div>
+
+    <div class="two">
+      <div class="card reveal">
+        <h3>Built for teams</h3>
+        <ul class="checks">
+          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg><span><b>Alerts.</b> SQL + threshold to Slack, email, PagerDuty, Alertmanager or a webhook.</span></li>
+          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg><span><b>Saved searches and dashboards.</b> Share an Explore search by link, build SQL panels.</span></li>
+          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg><span><b>Audit log page.</b> Who ran, changed or killed what; search and CSV export.</span></li>
+          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg><span><b>Scheduled reports.</b> A query sent as CSV every hour, day, week or month.</span></li>
+          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg><span><b>Fleet view.</b> Every cluster in one table, no limit on clusters.</span></li>
+        </ul>
+      </div>
+      <div class="card reveal">
+        <h3>Where alerts and reports go</h3>
+        <p>Channels live in your config, because they hold secrets. Everything else is set up in the UI and kept as small JSON files on disk.</p>
+        <div class="term">
+          <div class="term-bar"><i></i><i></i><i></i><span>config.yaml</span><button class="copy" data-copy="team-yaml">copy</button></div>
+<pre id="team-yaml"><span class="c-blu">pro</span>:
+  <span class="c-blu">data_dir</span>: /var/lib/clickview
+  <span class="c-blu">channels</span>:
+    - { <span class="c-blu">name</span>: ops-slack, <span class="c-blu">type</span>: slack, <span class="c-blu">url</span>: ${SLACK_WEBHOOK_URL} }</pre>
+        </div>
+      </div>
+    </div>
+
+    <div class="thumbs reveal" aria-label="Team feature screenshots">
+      <button data-full="assets/screens/pro-02-alerts.png"><img src="assets/screens/pro-02-alerts.png" width="2880" height="1800" alt="clickview screenshot: Alerts" loading="lazy" decoding="async"><span>Alerts</span></button>
+      <button data-full="assets/screens/pro-03-alert-editor.png"><img src="assets/screens/pro-03-alert-editor.png" width="2880" height="1800" alt="clickview screenshot: Alert editor" loading="lazy" decoding="async"><span>Alert editor</span></button>
+      <button data-full="assets/screens/pro-04-dashboard.png"><img src="assets/screens/pro-04-dashboard.png" width="2880" height="1800" alt="clickview screenshot: Dashboard" loading="lazy" decoding="async"><span>Dashboard</span></button>
+      <button data-full="assets/screens/pro-07-audit.png"><img src="assets/screens/pro-07-audit.png" width="2880" height="1800" alt="clickview screenshot: Audit log" loading="lazy" decoding="async"><span>Audit log</span></button>
+      <button data-full="assets/screens/pro-05-reports.png"><img src="assets/screens/pro-05-reports.png" width="2880" height="1800" alt="clickview screenshot: Scheduled reports" loading="lazy" decoding="async"><span>Scheduled reports</span></button>
+      <button data-full="assets/screens/pro-01-fleet.png"><img src="assets/screens/pro-01-fleet.png" width="2880" height="1800" alt="clickview screenshot: Fleet view" loading="lazy" decoding="async"><span>Fleet view</span></button>
+    </div>
+  </div>
+</section>
+
 <!-- ───────────────────────── INSTALL ───────────────────────── -->
-<section class="section alt" id="install">
+<section class="section" id="install">
   <div class="wrap">
     <div class="section-head reveal">
       <span class="eyebrow">Install</span>
@@ -535,7 +580,7 @@ make demo-stop   <span class="c-dim"># when you're done</span></pre>
       <div class="install-grid">
         <div class="term">
           <div class="term-bar"><i></i><i></i><i></i><span>bash</span><button class="copy" data-copy="c-bin">copy</button></div>
-<pre id="c-bin">VERSION=0.1.0
+<pre id="c-bin">VERSION=0.2.0
 PLATFORM=linux-amd64   <span class="c-dim"># or darwin-arm64, windows-amd64…</span>
 curl -LO https://github.com/hartfordfive/clickview/releases/download/$VERSION/clickview-$VERSION-$PLATFORM.tgz
 tar xzf clickview-$VERSION-$PLATFORM.tgz
@@ -615,7 +660,7 @@ clickview help</pre>
 <section class="final">
   <div class="wrap reveal">
     <h2>Stop guessing what your cluster is doing.</h2>
-    <p>Free and open source under the Apache 2.0 license.</p>
+    <p>Free and open source under the Apache 2.0 license. Every feature, for everyone.</p>
     <div class="cta-row">
       <a class="btn primary" href="https://github.com/hartfordfive/clickview">
         <svg width="17" height="17" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 .2l2.4 4.9 5.4.8-3.9 3.8.9 5.4L8 12.6l-4.8 2.5.9-5.4L.2 5.9l5.4-.8z"/></svg>
