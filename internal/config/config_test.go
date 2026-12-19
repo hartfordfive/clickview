@@ -107,7 +107,7 @@ func TestClusterURLChecks(t *testing.T) {
 
 func TestAlertmanagerPeers(t *testing.T) {
 	check := func(ch Channel) (Channel, error) {
-		p := ProConfig{Channels: []Channel{ch}}
+		p := TeamConfig{Channels: []Channel{ch}}
 		err := p.check()
 		return p.Channels[0], err
 	}
@@ -128,12 +128,12 @@ func TestStorage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Storage.Type != StorageFile || c.Storage.Dir != "./clickview-data" || c.Pro.DataDir != c.Storage.Dir {
+	if c.Storage.Type != StorageFile || c.Storage.Dir != "./clickview-data" || c.Team.DataDir != c.Storage.Dir {
 		t.Fatalf("default: %+v", c.Storage)
 	}
-	c, _ = Parse([]byte("pro:\n  data_dir: /var/lib/cv\n" + base))
+	c, _ = Parse([]byte("team:\n  data_dir: /var/lib/cv\n" + base))
 	if c.Storage.Dir != "/var/lib/cv" {
-		t.Fatalf("pro.data_dir is the old name of storage.dir: %+v", c.Storage)
+		t.Fatalf("team.data_dir is the old name of storage.dir: %+v", c.Storage)
 	}
 	c, _ = Parse([]byte("storage:\n  type: sqlite\n  dir: /data\n" + base))
 	if c.Storage.Path != "/data/clickview.db" {

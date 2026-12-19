@@ -1,4 +1,4 @@
-package pro
+package team
 
 import (
 	"encoding/json"
@@ -70,7 +70,7 @@ type Panel struct {
 
 var ranges = []string{"", "15m", "1h", "6h", "24h", "7d", "30d", "all"}
 
-func (p *Pro) ValidateView(v *View) error {
+func (p *Team) ValidateView(v *View) error {
 	if v.Columns == nil {
 		v.Columns = []string{}
 	}
@@ -93,7 +93,7 @@ func (p *Pro) ValidateView(v *View) error {
 	return nil
 }
 
-func (p *Pro) ValidateDashboard(d *Dashboard) error {
+func (p *Team) ValidateDashboard(d *Dashboard) error {
 	d.Name = strings.TrimSpace(d.Name)
 	if d.Name == "" {
 		return fmt.Errorf("name is required")

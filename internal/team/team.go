@@ -1,4 +1,4 @@
-package pro
+package team
 
 import (
 	"context"
@@ -18,10 +18,10 @@ import (
 	"clickview/internal/store"
 )
 
-// Pro is everything the team features (alerts, shared views, reports,
+// Team is everything the team features (alerts, shared views, reports,
 // audit log, fleet) keep and run. All of them are free and always on.
-type Pro struct {
-	cfg     *config.ProConfig
+type Team struct {
+	cfg     *config.TeamConfig
 	clients map[string]*ch.Client
 
 	Audit      *Audit
@@ -41,8 +41,8 @@ type Pro struct {
 
 // New loads everything the team features keep from the storage backend.
 // A nil backend means the file backend in cfg.DataDir (used by tests).
-func New(cfg *config.ProConfig, clients map[string]*ch.Client, be store.Backend) (*Pro, error) {
-	p := &Pro{cfg: cfg, clients: clients, Notifier: NewNotifier(cfg), now: time.Now}
+func New(cfg *config.TeamConfig, clients map[string]*ch.Client, be store.Backend) (*Team, error) {
+	p := &Team{cfg: cfg, clients: clients, Notifier: NewNotifier(cfg), now: time.Now}
 	if be == nil {
 		var err error
 		if be, err = store.OpenFile(cfg.DataDir); err != nil {
@@ -79,13 +79,13 @@ func New(cfg *config.ProConfig, clients map[string]*ch.Client, be store.Backend)
 }
 
 // Run starts the alert and report loops until ctx ends.
-func (p *Pro) Run(ctx context.Context) {
+func (p *Team) Run(ctx context.Context) {
 	go p.alertLoop(ctx)
 	go p.reportLoop(ctx)
 }
 
 // Record writes an audit event to the audit log.
-func (p *Pro) Record(e Event) {
+func (p *Team) Record(e Event) {
 	if p.Audit == nil {
 		return
 	}
@@ -94,11 +94,11 @@ func (p *Pro) Record(e Event) {
 	}
 }
 
-// PublicURL is pro.public_url ("" when unset).
-func (p *Pro) PublicURL() string { return p.cfg.PublicURL }
+// PublicURL is team.public_url ("" when unset).
+func (p *Team) PublicURL() string { return p.cfg.PublicURL }
 
 // Client returns the client of a configured cluster.
-func (p *Pro) Client(name string) (*ch.Client, error) {
+func (p *Team) Client(name string) (*ch.Client, error) {
 	c, ok := p.clients[name]
 	if !ok {
 		return nil, fmt.Errorf("unknown cluster %q", name)

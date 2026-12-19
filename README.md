@@ -311,7 +311,7 @@ internal/topology            remote cluster detection and node list
 internal/queries             system.processes → parent/child tree + summary
 internal/metrics             background poller and Prometheus collector
 internal/server              routes, role checks, kill endpoints, auth, browser protections
-internal/pro                 team features: alerts, reports, shared views, dashboards, audit log, fleet
+internal/team                 team features: alerts, reports, shared views, dashboards, audit log, fleet
 web/static                   index.html, app.js, style.css (embedded)
 scripts/                     demo cluster, test data, load generator, screenshots
 ```

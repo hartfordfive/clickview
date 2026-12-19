@@ -20,7 +20,7 @@ no license key.
 - "🔔 Alert…" in Explore turns the current search into a row-count alert.
 - "Debug query" in Explore shows the SQL the current search sends to ClickHouse
   (rows and histogram) without running it, with copy and "Open in console".
-- **Notification channels** set up in the config (`pro.channels`): Slack,
+- **Notification channels** set up in the config (`team.channels`): Slack,
   email (SMTP), PagerDuty (Events API v2), generic webhooks and Prometheus
   Alertmanager.
 - Alertmanager channels post to every peer listed under `urls:` (the peers
@@ -38,7 +38,7 @@ no license key.
   query or mutation kill, failed login, and change to alerts, views,
   dashboards and reports, with filters and CSV export. Kept in the storage
   backend (one JSON-lines file per day with `type: file`), deleted after
-  `pro.audit.retention_days` (default 90). `pro.audit.log_reads: true` also
+  `team.audit.retention_days` (default 90). `team.audit.log_reads: true` also
   records SELECTs from the SQL console.
 - **Fleet page**: every configured cluster side by side (version, uptime,
   nodes, worst disk, running queries, parts per partition, replication,
@@ -48,13 +48,13 @@ no license key.
   keeps alerts, views, dashboards, reports, preferences and the audit log:
   `type: file` (default, JSON files in `dir`, `./clickview-data`), `sqlite`
   (one database file, `path`) or `postgres` (`dsn` or `dsn_file`; tables are
-  created on start). `pro.data_dir` is still read as the old name of
+  created on start). `team.data_dir` is still read as the old name of
   `storage.dir`.
 - **Preferences saved on the server**: page choices, SQL console tabs and
   history, and Explore's dynamic fields and columns are saved per user in the
   storage backend, so they follow the user to any browser. What a browser
   already has is uploaded the first time. New API: `GET` and `PATCH /api/prefs`.
-- New `pro:` config block: `public_url` for links in alerts and reports,
+- New `team:` config block: `public_url` for links in alerts and reports,
   `audit`, `smtp` and `channels`. See `docs/TEAM.md` and `config.example.yaml`.
 - `docs/TEAM.md` documents the team features, their config and API.
 - Product site: a "Team features" section with screenshots.

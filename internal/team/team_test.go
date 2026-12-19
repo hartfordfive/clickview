@@ -1,4 +1,4 @@
-package pro
+package team
 
 import (
 	"context"
@@ -73,7 +73,7 @@ func TestAlertFiresOnceAndResolves(t *testing.T) {
 	}))
 	defer slack.Close()
 
-	cfg := &config.ProConfig{DataDir: t.TempDir(), Channels: []config.Channel{{Name: "ops", Type: "slack", URL: slack.URL}}}
+	cfg := &config.TeamConfig{DataDir: t.TempDir(), Channels: []config.Channel{{Name: "ops", Type: "slack", URL: slack.URL}}}
 	cl, _ := ch.New(&config.Cluster{Name: "prod", URLs: []string{chs.URL}}, nil)
 	p, err := New(cfg, map[string]*ch.Client{"prod": cl}, nil)
 	if err != nil {
@@ -114,7 +114,7 @@ func TestAlertFiresOnceAndResolves(t *testing.T) {
 func TestReportByEmail(t *testing.T) {
 	chs := httptest.NewServer(&chValue{})
 	defer chs.Close()
-	cfg := &config.ProConfig{DataDir: t.TempDir(), SMTP: &config.SMTPConfig{Host: "mail", Port: 587, From: "clickview@example.com"},
+	cfg := &config.TeamConfig{DataDir: t.TempDir(), SMTP: &config.SMTPConfig{Host: "mail", Port: 587, From: "clickview@example.com"},
 		Channels: []config.Channel{{Name: "dba", Type: "email", To: []string{"dba@example.com"}}}}
 	cl, _ := ch.New(&config.Cluster{Name: "prod", URLs: []string{chs.URL}}, nil)
 	p, _ := New(cfg, map[string]*ch.Client{"prod": cl}, nil)
@@ -191,7 +191,7 @@ func TestAlertmanagerFiringRefreshAndResolve(t *testing.T) {
 	}))
 	defer am.Close()
 
-	cfg := &config.ProConfig{DataDir: t.TempDir(), Channels: []config.Channel{{Name: "am", Type: "alertmanager", URL: am.URL + "/", Labels: map[string]string{"team": "data"}}}}
+	cfg := &config.TeamConfig{DataDir: t.TempDir(), Channels: []config.Channel{{Name: "am", Type: "alertmanager", URL: am.URL + "/", Labels: map[string]string{"team": "data"}}}}
 	cl, _ := ch.New(&config.Cluster{Name: "prod", URLs: []string{chs.URL}}, nil)
 	p, err := New(cfg, map[string]*ch.Client{"prod": cl}, nil)
 	if err != nil {
@@ -243,7 +243,7 @@ func TestAlertmanagerEveryPeer(t *testing.T) {
 	defer down.Close()
 	msg := Message{Kind: "alert.firing", Title: "x", Fields: map[string]any{"rule": "Disk full", "cluster": "prod"}}
 	send := func(urls ...string) error {
-		n := &Notifier{cfg: &config.ProConfig{Channels: []config.Channel{{Name: "am", Type: "alertmanager", URLs: urls}}}, http: http.DefaultClient}
+		n := &Notifier{cfg: &config.TeamConfig{Channels: []config.Channel{{Name: "am", Type: "alertmanager", URLs: urls}}}, http: http.DefaultClient}
 		return n.Send(context.Background(), []string{"am"}, msg)
 	}
 	// Every peer gets it; one peer down is not a failure.
@@ -288,7 +288,7 @@ func TestPrefsPerUser(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer be.Close()
-	cfg := &config.ProConfig{DataDir: t.TempDir()}
+	cfg := &config.TeamConfig{DataDir: t.TempDir()}
 	p, err := New(cfg, map[string]*ch.Client{}, be)
 	if err != nil {
 		t.Fatal(err)

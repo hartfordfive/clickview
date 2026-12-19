@@ -1,4 +1,4 @@
-package pro
+package team
 
 import (
 	"bytes"
@@ -29,7 +29,7 @@ type Message struct {
 	Kind     string
 	Title    string // one line: "[FIRING] Replication lag on prod"
 	Text     string // a few lines of plain text
-	Link     string // back to clickview, when pro.public_url is set
+	Link     string // back to clickview, when team.public_url is set
 	DedupKey string // PagerDuty: same key for firing and resolved
 	// Since is when the alert started firing, Every how often its rule runs
 	// (Alertmanager: startsAt, and how long the alert stays valid).
@@ -47,15 +47,15 @@ type Attachment struct {
 	Rows        int
 }
 
-// Notifier sends messages to the channels in pro.channels.
+// Notifier sends messages to the channels in team.channels.
 type Notifier struct {
-	cfg  *config.ProConfig
+	cfg  *config.TeamConfig
 	http *http.Client
 	// sendMail is net/smtp's, replaced in tests.
 	sendMail func(m *config.SMTPConfig, to []string, msg []byte) error
 }
 
-func NewNotifier(cfg *config.ProConfig) *Notifier {
+func NewNotifier(cfg *config.TeamConfig) *Notifier {
 	return &Notifier{cfg: cfg, http: &http.Client{Timeout: 20 * time.Second}, sendMail: smtpSend}
 }
 
@@ -74,7 +74,7 @@ func (n *Notifier) channel(name string) (*config.Channel, error) {
 			return &n.cfg.Channels[i], nil
 		}
 	}
-	return nil, fmt.Errorf("no channel named %q in pro.channels", name)
+	return nil, fmt.Errorf("no channel named %q in team.channels", name)
 }
 
 // Send delivers m to every named channel and returns the first error.
@@ -108,7 +108,7 @@ func (n *Notifier) send(ctx context.Context, name string, m Message) error {
 		return n.alertmanager(ctx, ch, m)
 	case config.ChannelEmail:
 		if n.cfg.SMTP == nil {
-			return fmt.Errorf("pro.smtp is not configured")
+			return fmt.Errorf("team.smtp is not configured")
 		}
 		return n.sendMail(n.cfg.SMTP, ch.To, buildMail(n.cfg.SMTP.From, ch.To, m))
 	}
@@ -172,7 +172,7 @@ func (n *Notifier) pagerDuty(ctx context.Context, ch *config.Channel, m Message)
 
 // alertmanager posts to Alertmanager's API v2. Alertmanager resolves an
 // alert on its own once endsAt passes, so a firing alert is sent again on
-// every evaluation (see Pro.step) with endsAt a few runs ahead; a resolved
+// every evaluation (see Team.step) with endsAt a few runs ahead; a resolved
 // one is sent with endsAt = now.
 func (n *Notifier) alertmanager(ctx context.Context, ch *config.Channel, m Message) error {
 	now := time.Now().UTC()

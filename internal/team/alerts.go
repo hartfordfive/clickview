@@ -1,4 +1,4 @@
-package pro
+package team
 
 import (
 	"context"
@@ -71,7 +71,7 @@ type AlertEvent struct {
 const keepHistory = 1000
 
 // Validate fills defaults and checks a rule before it is saved.
-func (p *Pro) ValidateAlert(r *AlertRule) error {
+func (p *Team) ValidateAlert(r *AlertRule) error {
 	if r.Channels == nil {
 		r.Channels = []string{}
 	}
@@ -124,7 +124,7 @@ func Breached(v float64, op string, t float64) bool {
 }
 
 // Evaluate runs one rule once and returns its value.
-func (p *Pro) Evaluate(ctx context.Context, r AlertRule) (float64, error) {
+func (p *Team) Evaluate(ctx context.Context, r AlertRule) (float64, error) {
 	c, err := p.Client(r.Cluster)
 	if err != nil {
 		return 0, err
@@ -146,7 +146,7 @@ func (p *Pro) Evaluate(ctx context.Context, r AlertRule) (float64, error) {
 	return v, nil
 }
 
-func (p *Pro) alertLoop(ctx context.Context) {
+func (p *Team) alertLoop(ctx context.Context) {
 	t := time.NewTicker(10 * time.Second)
 	defer t.Stop()
 	for {
@@ -160,7 +160,7 @@ func (p *Pro) alertLoop(ctx context.Context) {
 }
 
 // tickAlerts checks every rule that is due.
-func (p *Pro) tickAlerts(ctx context.Context) {
+func (p *Team) tickAlerts(ctx context.Context) {
 	now := p.now()
 	for _, r := range p.Alerts.List() {
 		if !r.Enabled {
@@ -178,7 +178,7 @@ func (p *Pro) tickAlerts(ctx context.Context) {
 }
 
 // step evaluates a rule, moves its state and notifies on a change.
-func (p *Pro) step(ctx context.Context, r AlertRule, st AlertState, now time.Time) {
+func (p *Team) step(ctx context.Context, r AlertRule, st AlertState, now time.Time) {
 	v, err := p.Evaluate(ctx, r)
 	prev := st.State
 	st.LastEval = now
@@ -237,7 +237,7 @@ func (p *Pro) step(ctx context.Context, r AlertRule, st AlertState, now time.Tim
 	p.addHistory(ev)
 }
 
-func (p *Pro) addHistory(ev AlertEvent) {
+func (p *Team) addHistory(ev AlertEvent) {
 	if err := p.AlertLog.Put(ev); err != nil {
 		slog.Error("alerts: save history", "err", err)
 	}
@@ -248,7 +248,7 @@ func (p *Pro) addHistory(ev AlertEvent) {
 	}
 }
 
-func (p *Pro) alertMessage(kind string, r AlertRule, st AlertState) Message {
+func (p *Team) alertMessage(kind string, r AlertRule, st AlertState) Message {
 	label := map[string]string{"alert.firing": "FIRING", "alert.resolved": "RESOLVED", "alert.error": "ERROR"}[kind]
 	val := "–"
 	if st.Value != nil {

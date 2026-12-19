@@ -12,8 +12,8 @@ import (
 	"clickview/internal/ch"
 	"clickview/internal/config"
 	"clickview/internal/metrics"
-	"clickview/internal/pro"
 	"clickview/internal/sqlguard"
+	"clickview/internal/team"
 	"clickview/internal/topology"
 )
 
@@ -86,7 +86,7 @@ func testServer(t *testing.T, extra string) (http.Handler, *fakeCH) {
 }
 
 // testServerPro is testServer that also returns the team features; their data goes to a temp dir.
-func testServerPro(t *testing.T, extra string) (http.Handler, *fakeCH, *pro.Pro) {
+func testServerPro(t *testing.T, extra string) (http.Handler, *fakeCH, *team.Team) {
 	t.Helper()
 	f := &fakeCH{}
 	srv := httptest.NewServer(http.HandlerFunc(f.handler))
@@ -105,8 +105,8 @@ func testServerPro(t *testing.T, extra string) (http.Handler, *fakeCH, *pro.Pro)
 	}
 	static := fstest.MapFS{"index.html": {Data: []byte("<html></html>")}}
 	topo := topology.NewResolver()
-	cfg.Pro.DataDir = t.TempDir()
-	p, err := pro.New(&cfg.Pro, clients, nil)
+	cfg.Team.DataDir = t.TempDir()
+	p, err := team.New(&cfg.Team, clients, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

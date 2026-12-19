@@ -3,8 +3,8 @@
 // (sql, raw, modal, renderTable…) at call time. All of them are free.
 "use strict";
 
-// proApi calls a team-feature JSON route and throws ApiError on failure.
-async function proApi(method, path, body) {
+// teamApi calls a team-feature JSON route and throws ApiError on failure.
+async function teamApi(method, path, body) {
   const r = await raw(method, path, body);
   if (!r.ok) throw new ApiError(r.status, r.data);
   // Older servers (and records saved before the fix) can send null for an empty list.
@@ -27,7 +27,7 @@ const mine = (owner) => isAdmin() || owner === myName();
 const clusterOptions = (sel) => state.config.clusters.map((c) => `<option ${c.name === sel ? "selected" : ""}>${esc(c.name)}</option>`).join("");
 const channelBoxes = (channels, picked = []) => channels.length
   ? channels.map((c) => `<label class="check"><input type="checkbox" data-ch="${esc(c.name)}" ${picked.includes(c.name) ? "checked" : ""}> ${esc(c.name)} <span class="badge">${esc(c.type)}</span></label>`).join(" ")
-  : `<span class="muted small">No channels yet: add Slack, email, PagerDuty, Alertmanager or webhook channels under <code>pro.channels</code> in the config.</span>`;
+  : `<span class="muted small">No channels yet: add Slack, email, PagerDuty, Alertmanager or webhook channels under <code>team.channels</code> in the config.</span>`;
 const pickedChannels = () => $$("[data-ch]").filter((c) => c.checked).map((c) => c.dataset.ch);
 
 // ---------------------------------------------------------------- fleet
@@ -36,7 +36,7 @@ async function renderFleet(el) {
   el.innerHTML = pageHead("Fleet", refreshControl("fleet"), "every cluster in this clickview, side by side") + `<div class="kpi-row" id="fl-cards"></div><div id="fl-table"></div>
     <p class="muted small">Each cluster is read through its remote_servers cluster (all nodes). Thresholds: disk over 85 %, more than 300 parts in a partition, a replica read-only or more than 5 minutes behind.</p>`;
   const load = async () => {
-    const d = await proApi("GET", "/api/fleet");
+    const d = await teamApi("GET", "/api/fleet");
     const rows = d.clusters;
     const level = (r) => {
       if (!r.ok || r.nodes_down) return "red";
@@ -67,9 +67,9 @@ async function renderFleet(el) {
 
 // ---------------------------------------------------------------- explore: saved views
 
-// exploreProTools adds "Views" and "Alert on this search" to Explore.
-function exploreProTools() {
-  const box = $("#ex-pro");
+// exploreTeamTools adds "Views" and "Alert on this search" to Explore.
+function exploreTeamTools() {
+  const box = $("#ex-team");
   if (!box) return;
   box.innerHTML = `<button id="ex-views">☆ Views</button>` +
     `<button id="ex-alert" title="Create an alert that counts the rows matching this search">🔔 Alert…</button>`;
@@ -104,7 +104,7 @@ function openView(v) {
 }
 
 async function showViews() {
-  const d = await proApi("GET", `/api/views?cluster=${encodeURIComponent(state.cluster.name)}`);
+  const d = await teamApi("GET", `/api/views?cluster=${encodeURIComponent(state.cluster.name)}`);
   const cur = currentSearch();
   const list = d.views.map((v) => `<tr><td><a href="#" data-open="${esc(v.id)}"><b>${esc(v.name)}</b></a><div class="sub mono">${esc(v.table)}${v.where ? " · " + esc(v.where) : ""}</div></td>
     <td>${v.shared ? '<span class="pill green">team</span>' : '<span class="pill">private</span>'}</td><td class="small">${esc(v.owner)}</td>
@@ -124,13 +124,13 @@ async function showViews() {
     toast("Link copied");
   }));
   $$("[data-del]").forEach((b) => (b.onclick = async () => {
-    try { await proApi("DELETE", `/api/views/${b.dataset.del}`); toast("View deleted"); $("#modal [data-close]").click(); showViews(); } catch (e) { toast(e.message, true); }
+    try { await teamApi("DELETE", `/api/views/${b.dataset.del}`); toast("View deleted"); $("#modal [data-close]").click(); showViews(); } catch (e) { toast(e.message, true); }
   }));
   $("#vw-save").onclick = async () => {
     const name = $("#vw-name").value.trim();
     if (!name) return toast("Give the view a name", true);
     try {
-      await proApi("POST", "/api/views", { name, cluster: state.cluster.name, table: cur.table, where: cur.where, range: cur.range, time_field: cur.time_field || "", columns: cur.columns, dynamic_fields: cur.dynamic_fields, shared: $("#vw-shared").checked });
+      await teamApi("POST", "/api/views", { name, cluster: state.cluster.name, table: cur.table, where: cur.where, range: cur.range, time_field: cur.time_field || "", columns: cur.columns, dynamic_fields: cur.dynamic_fields, shared: $("#vw-shared").checked });
       toast(`Saved “${name}”`);
       $("#modal [data-close]").click();
     } catch (e) { toast(e.message, true); }
@@ -142,7 +142,7 @@ async function showViews() {
 async function loadViewFromLink(query) {
   const id = query.get("view");
   if (!id || state._viewApplied === id) return false;
-  const d = await proApi("GET", `/api/views?cluster=${encodeURIComponent(state.cluster.name)}`).catch(() => null);
+  const d = await teamApi("GET", `/api/views?cluster=${encodeURIComponent(state.cluster.name)}`).catch(() => null);
   const v = d?.views.find((x) => x.id === id);
   if (!v) { toast("That view no longer exists or is private", true); return false; }
   state._viewApplied = id;
@@ -175,7 +175,7 @@ function alertFromSearch() {
 }
 
 async function editAlert(rule, after) {
-  const d = await proApi("GET", "/api/alerts");
+  const d = await teamApi("GET", "/api/alerts");
   const isNew = !rule?.id;
   const r = { cluster: state.cluster.name, op: ">", threshold: 0, every_seconds: 60, for: 1, channels: [], enabled: true, notify_errors: false, ...(rule || {}) };
   const tpls = ALERT_TEMPLATES();
@@ -198,7 +198,7 @@ async function editAlert(rule, after) {
       <span class="spacer"></span><button id="al-test">Test the query</button></div><div id="al-out" class="small"></div>`,
     buttons: [{ label: "Cancel" }, { label: isNew ? "Create alert" : "Save", cls: "primary", onClick: async () => {
       const body = form();
-      try { await proApi(isNew ? "POST" : "PUT", isNew ? "/api/alerts" : `/api/alerts/${r.id}`, body); toast(isNew ? "Alert created" : "Alert saved"); after?.(); }
+      try { await teamApi(isNew ? "POST" : "PUT", isNew ? "/api/alerts" : `/api/alerts/${r.id}`, body); toast(isNew ? "Alert created" : "Alert saved"); after?.(); }
       catch (e) { toast(e.message, true); return false; }
     } }] });
   function form() {
@@ -217,7 +217,7 @@ document.addEventListener("click", async (e) => {
   const out = $("#al-out");
   out.innerHTML = `<span class="muted">Running…</span>`;
   try {
-    const r = await proApi("POST", "/api/alerts/preview", { cluster: $("#al-cluster").value, sql: $("#al-sql").value, op: $("#al-op").value, threshold: Number($("#al-thr").value) });
+    const r = await teamApi("POST", "/api/alerts/preview", { cluster: $("#al-cluster").value, sql: $("#al-sql").value, op: $("#al-op").value, threshold: Number($("#al-thr").value) });
     out.innerHTML = r.error ? `<div class="err-box">${esc(r.error)}</div>`
       : `Value now: <b>${esc(r.value)}</b> → ${r.would_fire ? '<span class="pill red">would fire</span>' : '<span class="pill green">OK</span>'}`;
   } catch (err) { out.innerHTML = `<div class="err-box">${esc(err.message)}</div>`; }
@@ -228,7 +228,7 @@ async function renderAlerts(el, query) {
     `<div class="kpi-row" id="al-cards"></div><div id="al-table"></div><h2 style="margin-top:20px">History</h2><div id="al-hist"></div>`;
   const ST = { ok: ["green", "OK"], pending: ["yellow", "pending"], firing: ["red", "FIRING"], error: ["yellow", "error"] };
   const load = async () => {
-    const d = await proApi("GET", "/api/alerts");
+    const d = await teamApi("GET", "/api/alerts");
     const st = (r) => (r.enabled ? d.states[r.id]?.state || "ok" : "off");
     const count = (s) => (d.rules || []).filter((r) => st(r) === s).length;
     $("#al-cards").innerHTML = `<div class="card ${count("firing") ? "red" : "green"}"><div class="label">Firing</div><div class="value">${count("firing")}</div></div>
@@ -253,11 +253,11 @@ async function renderAlerts(el, query) {
       { key: "notified", label: "Notification", nosort: true, html: (h) => (h.notified ? `<span class="small" style="color:var(--red)">${esc(h.notified)}</span>` : '<span class="muted small">sent / none needed</span>') },
     ], d.history, { sortKey: "_none", limit: 100, empty: "Nothing has fired yet" });
     $$("[data-edit]").forEach((b) => (b.onclick = () => editAlert(d.rules.find((r) => r.id === b.dataset.edit), load)));
-    $$("[data-test]").forEach((b) => (b.onclick = async () => { try { const r = await proApi("POST", `/api/alerts/${b.dataset.test}/test-notify`); toast("Test sent to " + r.sent.join(", ")); } catch (e) { toast(e.message, true); } }));
+    $$("[data-test]").forEach((b) => (b.onclick = async () => { try { const r = await teamApi("POST", `/api/alerts/${b.dataset.test}/test-notify`); toast("Test sent to " + r.sent.join(", ")); } catch (e) { toast(e.message, true); } }));
     $$("[data-del]").forEach((b) => (b.onclick = async () => {
       const r = d.rules.find((x) => x.id === b.dataset.del);
       if (!(await confirmDialog("Delete alert", `<p>Delete <b>${esc(r.name)}</b>? Its history stays.</p>`, "Delete"))) return;
-      try { await proApi("DELETE", `/api/alerts/${r.id}`); load(); } catch (e) { toast(e.message, true); }
+      try { await teamApi("DELETE", `/api/alerts/${r.id}`); load(); } catch (e) { toast(e.message, true); }
     }));
   };
   $("#al-new").onclick = () => editAlert(null, load);
@@ -273,7 +273,7 @@ function describeSchedule(s) {
 }
 
 async function editReport(rep, after) {
-  const d = await proApi("GET", "/api/reports");
+  const d = await teamApi("GET", "/api/reports");
   const isNew = !rep?.id;
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
   const r = { cluster: state.cluster.name, max_rows: 10000, enabled: true, channels: [], schedule: { every: "weekly", at: "08:00", weekday: 1, day: 1, minute: 0, timezone: tz },
@@ -298,7 +298,7 @@ async function editReport(rep, after) {
     buttons: [{ label: "Cancel" }, { label: isNew ? "Create report" : "Save", cls: "primary", onClick: async () => {
       const body = { name: $("#rp-name").value, cluster: $("#rp-cluster").value, sql: $("#rp-sql").value, channels: pickedChannels(), enabled: $("#rp-on").checked, max_rows: Number($("#rp-max").value),
         schedule: { every: $("#rp-every").value, at: $("#rp-at").value, weekday: Number($("#rp-wd").value), day: Number($("#rp-day").value), minute: Number($("#rp-min").value), timezone: $("#rp-tz").value.trim() } };
-      try { await proApi(isNew ? "POST" : "PUT", isNew ? "/api/reports" : `/api/reports/${r.id}`, body); toast(isNew ? "Report created" : "Report saved"); after?.(); }
+      try { await teamApi(isNew ? "POST" : "PUT", isNew ? "/api/reports" : `/api/reports/${r.id}`, body); toast(isNew ? "Report created" : "Report saved"); after?.(); }
       catch (e) { toast(e.message, true); return false; }
     } }] });
 }
@@ -325,9 +325,9 @@ document.addEventListener("click", async (e) => {
 
 async function renderReports(el) {
   el.innerHTML = pageHead("Reports", `<button class="primary" id="rp-new" ${isOperator() ? "" : 'disabled title="Viewers cannot create reports"'}>+ New report</button>`) +
-    `<div id="rp-table"></div><p class="muted small">Reports run a read-only query on a schedule and send the result as a CSV file by email, or a preview to Slack or a webhook. Channels are set under <code>pro.channels</code> in the config.</p>`;
+    `<div id="rp-table"></div><p class="muted small">Reports run a read-only query on a schedule and send the result as a CSV file by email, or a preview to Slack or a webhook. Channels are set under <code>team.channels</code> in the config.</p>`;
   const load = async () => {
-    const d = await proApi("GET", "/api/reports");
+    const d = await teamApi("GET", "/api/reports");
     renderTable($("#rp-table"), [
       { key: "name", label: "Report", html: (r) => `<b>${esc(r.name)}</b><div class="sub mono trunc" style="max-width:420px" title="${esc(r.sql)}">${esc(r.sql.split("\n")[0])}</div>` },
       { key: "cluster", label: "Cluster", html: (r) => `<span class="nowrap">${esc(r.cluster)}</span>` },
@@ -338,11 +338,11 @@ async function renderReports(el) {
       { key: "_a", label: "", nosort: true, cls: "actions", html: (r) => `${isOperator() ? `<button class="sm" data-run="${r.id}">Send now</button>` : ""}${mine(r.owner) ? `<button class="sm" data-edit="${r.id}">Edit</button><button class="sm danger" data-del="${r.id}">Delete</button>` : ""}` },
     ], d.reports, { sortKey: "name", empty: "No reports yet. Example: the 50 biggest tables, every Monday at 08:00, to the DBA mailing list." });
     $$("[data-edit]").forEach((b) => (b.onclick = () => editReport(d.reports.find((r) => r.id === b.dataset.edit), load)));
-    $$("[data-run]").forEach((b) => (b.onclick = async () => { b.disabled = true; try { const r = await proApi("POST", `/api/reports/${b.dataset.run}/run`); toast(`Sent ${fmtNum(r.last_rows)} rows`); } catch (e) { toast(e.message, true); } load(); }));
+    $$("[data-run]").forEach((b) => (b.onclick = async () => { b.disabled = true; try { const r = await teamApi("POST", `/api/reports/${b.dataset.run}/run`); toast(`Sent ${fmtNum(r.last_rows)} rows`); } catch (e) { toast(e.message, true); } load(); }));
     $$("[data-del]").forEach((b) => (b.onclick = async () => {
       const r = d.reports.find((x) => x.id === b.dataset.del);
       if (!(await confirmDialog("Delete report", `<p>Delete <b>${esc(r.name)}</b>?</p>`, "Delete"))) return;
-      try { await proApi("DELETE", `/api/reports/${r.id}`); load(); } catch (e) { toast(e.message, true); }
+      try { await teamApi("DELETE", `/api/reports/${r.id}`); load(); } catch (e) { toast(e.message, true); }
     }));
   };
   $("#rp-new").onclick = () => editReport(null, load);
@@ -374,7 +374,7 @@ async function renderAudit(el) {
     return p;
   };
   const load = async () => {
-    const d = await proApi("GET", "/api/audit?" + params());
+    const d = await teamApi("GET", "/api/audit?" + params());
     const ev = d.events;
     const users = new Set(ev.map((e) => e.user));
     $("#au-cards").innerHTML = `<div class="card"><div class="label">Events</div><div class="value">${fmtNum(ev.length)}</div><div class="sub">${ev.length >= 2000 ? "first 2,000 shown" : "last " + ui.range}</div></div>
@@ -389,7 +389,7 @@ async function renderAudit(el) {
       { key: "target", label: "What", html: (e) => `<span class="mono small trunc" style="display:inline-block;max-width:520px" title="${esc(e.target)}">${esc(e.target)}</span>` },
       { key: "outcome", label: "Result", html: (e) => `<span class="pill ${{ ok: "green", refused: "yellow", error: "red" }[e.outcome] || ""}" title="${esc(e.message || "")}">${esc(e.outcome)}</span>${e.message ? `<div class="sub trunc" style="max-width:260px" title="${esc(e.message)}">${esc(e.message)}</div>` : ""}` },
     ], ev, { sortKey: "_none", limit: 1000, empty: "Nothing recorded for these filters" });
-    $("#au-note").textContent = `Kept for ${d.retention_days} days under pro.data_dir/audit (one JSON-lines file per day). Page queries and reads are not recorded unless pro.audit.log_reads is set.`;
+    $("#au-note").textContent = `Kept for ${d.retention_days} days under team.data_dir/audit (one JSON-lines file per day). Page queries and reads are not recorded unless team.audit.log_reads is set.`;
   };
   const set = (k) => (e) => { ui[k] = e.target.value.trim(); load(); };
   $("#au-range").onchange = set("range"); $("#au-action").onchange = set("action"); $("#au-outcome").onchange = set("outcome");
@@ -406,7 +406,7 @@ const dashUI = () => (dashPrefs ||= persisted("dash", { range: "24h" }));
 
 async function renderDashboards(el, query) {
   const id = query.get("id");
-  const d = await proApi("GET", `/api/dashboards?cluster=${encodeURIComponent(state.cluster.name)}`);
+  const d = await teamApi("GET", `/api/dashboards?cluster=${encodeURIComponent(state.cluster.name)}`);
   const dash = d.dashboards.find((x) => x.id === id);
   if (!dash) {
     el.innerHTML = pageHead("Dashboards", `<button class="primary" id="db-new">+ New dashboard</button>`) + `<div id="db-list"></div>
@@ -489,13 +489,13 @@ async function editDashboard(dash) {
     buttons: [
       ...(isNew ? [] : [{ label: "Delete", cls: "danger", onClick: async () => {
         if (!confirm(`Delete dashboard “${d.name}”?`)) return false;
-        try { await proApi("DELETE", `/api/dashboards/${d.id}`); go("dashboards"); } catch (e) { toast(e.message, true); return false; }
+        try { await teamApi("DELETE", `/api/dashboards/${d.id}`); go("dashboards"); } catch (e) { toast(e.message, true); return false; }
       } }]),
       { label: "Cancel" },
       { label: isNew ? "Create" : "Save", cls: "primary", onClick: async () => {
         const body = { name: $("#dp-name").value, description: $("#dp-desc").value, shared: $("#dp-shared").checked, cluster: d.cluster, panels: read() };
         try {
-          const saved = await proApi(isNew ? "POST" : "PUT", isNew ? "/api/dashboards" : `/api/dashboards/${d.id}`, body);
+          const saved = await teamApi(isNew ? "POST" : "PUT", isNew ? "/api/dashboards" : `/api/dashboards/${d.id}`, body);
           toast("Dashboard saved");
           go("dashboards", "id=" + saved.id);
           if (!isNew) route();

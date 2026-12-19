@@ -13,8 +13,8 @@ import (
 	"time"
 
 	"clickview/internal/config"
-	"clickview/internal/pro"
 	"clickview/internal/sqlguard"
+	"clickview/internal/team"
 )
 
 // ---- users and roles ----
@@ -135,7 +135,7 @@ func (s *Server) auth(next http.Handler) http.Handler {
 			if ok {
 				lim.fail(ip)
 				slog.Warn("login failed", "user", name, "remote", ip)
-				s.pro.Record(pro.Event{User: name, Remote: ip, Action: "login.failed", Target: r.URL.Path, Outcome: "refused"})
+				s.team.Record(team.Event{User: name, Remote: ip, Action: "login.failed", Target: r.URL.Path, Outcome: "refused"})
 			}
 			w.Header().Set("WWW-Authenticate", `Basic realm="clickview", charset="UTF-8"`)
 			http.Error(w, "unauthorized", http.StatusUnauthorized)

@@ -10,12 +10,12 @@ import (
 	"time"
 
 	"clickview/internal/config"
-	"clickview/internal/pro"
+	"clickview/internal/team"
 )
 
 // Routes of the team features (alerts, shared views and dashboards,
 // reports, the audit log and the fleet page). They are free for everyone.
-func (s *Server) proRoutes(mux *http.ServeMux) {
+func (s *Server) teamRoutes(mux *http.ServeMux) {
 	alerts := func(h http.HandlerFunc) http.Handler { return h }
 	views, reports := alerts, alerts
 
@@ -52,7 +52,7 @@ func (s *Server) proRoutes(mux *http.ServeMux) {
 func (s *Server) audit(r *http.Request, cluster, action, target, outcome, msg string) {
 	u := userFrom(r)
 	name := displayName(u)
-	s.pro.Record(pro.Event{User: name, Role: u.Role, Remote: clientIP(r), Cluster: cluster, Action: action, Target: target, Outcome: outcome, Message: msg})
+	s.team.Record(team.Event{User: name, Role: u.Role, Remote: clientIP(r), Cluster: cluster, Action: action, Target: target, Outcome: outcome, Message: msg})
 }
 
 func displayName(u sessionUser) string {
@@ -68,7 +68,7 @@ func (s *Server) handleAudit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
-	f := pro.Filter{User: q.Get("user"), Cluster: q.Get("cluster"), Action: q.Get("action"), Outcome: q.Get("outcome"), Text: q.Get("text")}
+	f := team.Filter{User: q.Get("user"), Cluster: q.Get("cluster"), Action: q.Get("action"), Outcome: q.Get("outcome"), Text: q.Get("text")}
 	f.Limit, _ = strconv.Atoi(q.Get("limit"))
 	for k, dst := range map[string]*time.Time{"from": &f.From, "to": &f.To} {
 		if v := q.Get(k); v != "" {
@@ -80,9 +80,9 @@ func (s *Server) handleAudit(w http.ResponseWriter, r *http.Request) {
 			*dst = t
 		}
 	}
-	evs, err := s.pro.Audit.Search(f)
+	evs, err := s.team.Audit.Search(f)
 	if evs == nil {
-		evs = []pro.Event{}
+		evs = []team.Event{}
 	}
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "read audit log: "+err.Error())
@@ -100,7 +100,7 @@ func (s *Server) handleAudit(w http.ResponseWriter, r *http.Request) {
 		cw.Flush()
 		return
 	}
-	writeJSON(w, 200, map[string]any{"events": evs, "retention_days": s.cfg.Pro.Audit.RetentionDays})
+	writeJSON(w, 200, map[string]any{"events": evs, "retention_days": s.cfg.Team.Audit.RetentionDays})
 }
 
 // ---- who may change what ----
@@ -119,26 +119,26 @@ func mayEdit(u sessionUser, owner string) bool {
 // ---- alerts ----
 
 func (s *Server) handleAlerts(w http.ResponseWriter, r *http.Request) {
-	rules := s.pro.Alerts.List()
-	states := map[string]pro.AlertState{}
-	for _, st := range s.pro.AlertState.List() {
+	rules := s.team.Alerts.List()
+	states := map[string]team.AlertState{}
+	for _, st := range s.team.AlertState.List() {
 		states[st.RuleID] = st
 	}
-	hist := s.pro.AlertLog.List()
+	hist := s.team.AlertLog.List()
 	slices.Reverse(hist)
-	writeJSON(w, 200, map[string]any{"rules": rules, "states": states, "history": hist[:min(len(hist), 200)], "channels": s.pro.Notifier.Channels()})
+	writeJSON(w, 200, map[string]any{"rules": rules, "states": states, "history": hist[:min(len(hist), 200)], "channels": s.team.Notifier.Channels()})
 }
 
 func (s *Server) handleAlertSave(w http.ResponseWriter, r *http.Request) {
 	u := userFrom(r)
-	var in pro.AlertRule
+	var in team.AlertRule
 	if !s.readBody(w, r, &in) {
 		return
 	}
 	now := time.Now().UTC()
 	action := "alert.create"
 	if id := r.PathValue("id"); id != "" {
-		old, ok := s.pro.Alerts.Get(id)
+		old, ok := s.team.Alerts.Get(id)
 		if !ok {
 			writeErr(w, http.StatusNotFound, "no such alert")
 			return
@@ -153,14 +153,14 @@ func (s *Server) handleAlertSave(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusForbidden, "viewers cannot create alerts")
 			return
 		}
-		in.ID, in.Owner, in.Created = pro.NewID("al"), displayName(u), now
+		in.ID, in.Owner, in.Created = team.NewID("al"), displayName(u), now
 	}
 	in.Updated = now
-	if err := s.pro.ValidateAlert(&in); err != nil {
+	if err := s.team.ValidateAlert(&in); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if err := s.pro.Alerts.Put(in); err != nil {
+	if err := s.team.Alerts.Put(in); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -169,7 +169,7 @@ func (s *Server) handleAlertSave(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleAlertDelete(w http.ResponseWriter, r *http.Request) {
-	old, ok := s.pro.Alerts.Get(r.PathValue("id"))
+	old, ok := s.team.Alerts.Get(r.PathValue("id"))
 	if !ok {
 		writeErr(w, http.StatusNotFound, "no such alert")
 		return
@@ -178,32 +178,32 @@ func (s *Server) handleAlertDelete(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusForbidden, "only "+old.Owner+" or an admin can delete this alert")
 		return
 	}
-	s.pro.Alerts.Delete(old.ID)
-	s.pro.AlertState.Delete(old.ID)
+	s.team.Alerts.Delete(old.ID)
+	s.team.AlertState.Delete(old.ID)
 	s.audit(r, old.Cluster, "alert.delete", old.Name, "ok", "")
 	writeJSON(w, 200, map[string]any{"deleted": old.ID})
 }
 
 // handleAlertPreview runs a rule's query once, for the editor's "Test" button.
 func (s *Server) handleAlertPreview(w http.ResponseWriter, r *http.Request) {
-	var in pro.AlertRule
+	var in team.AlertRule
 	if !s.readBody(w, r, &in) {
 		return
 	}
-	if err := pro.CheckReadSQL(in.SQL); err != nil {
+	if err := team.CheckReadSQL(in.SQL); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	v, err := s.pro.Evaluate(r.Context(), in)
+	v, err := s.team.Evaluate(r.Context(), in)
 	if err != nil {
 		writeJSON(w, 200, map[string]any{"error": err.Error()})
 		return
 	}
-	writeJSON(w, 200, map[string]any{"value": v, "would_fire": pro.Breached(v, in.Op, in.Threshold)})
+	writeJSON(w, 200, map[string]any{"value": v, "would_fire": team.Breached(v, in.Op, in.Threshold)})
 }
 
 func (s *Server) handleAlertTestNotify(w http.ResponseWriter, r *http.Request) {
-	rule, ok := s.pro.Alerts.Get(r.PathValue("id"))
+	rule, ok := s.team.Alerts.Get(r.PathValue("id"))
 	if !ok {
 		writeErr(w, http.StatusNotFound, "no such alert")
 		return
@@ -212,7 +212,7 @@ func (s *Server) handleAlertTestNotify(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusForbidden, "viewers cannot send test notifications")
 		return
 	}
-	err := s.pro.Notifier.Send(r.Context(), rule.Channels, pro.Message{Kind: "alert.firing", Title: "[TEST] " + rule.Name + " on " + rule.Cluster,
+	err := s.team.Notifier.Send(r.Context(), rule.Channels, team.Message{Kind: "alert.firing", Title: "[TEST] " + rule.Name + " on " + rule.Cluster,
 		Text: "This is a test notification from clickview.", DedupKey: "clickview-test-" + rule.ID,
 		Fields: map[string]any{"rule": "[TEST] " + rule.Name, "cluster": rule.Cluster, "rule_id": "test-" + rule.ID}})
 	s.audit(r, rule.Cluster, "alert.test", rule.Name, outcomeOf(err), errText(err))
@@ -231,8 +231,8 @@ func visible(u sessionUser, owner string, shared bool) bool {
 
 func (s *Server) handleViews(w http.ResponseWriter, r *http.Request) {
 	u, cl := userFrom(r), r.URL.Query().Get("cluster")
-	out := []pro.View{}
-	for _, v := range s.pro.Views.List() {
+	out := []team.View{}
+	for _, v := range s.team.Views.List() {
 		if visible(u, v.Owner, v.Shared) && (cl == "" || v.Cluster == cl) {
 			out = append(out, v)
 		}
@@ -242,13 +242,13 @@ func (s *Server) handleViews(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleViewSave(w http.ResponseWriter, r *http.Request) {
 	u := userFrom(r)
-	var in pro.View
+	var in team.View
 	if !s.readBody(w, r, &in) {
 		return
 	}
 	now, action := time.Now().UTC(), "view.create"
 	if id := r.PathValue("id"); id != "" {
-		old, ok := s.pro.Views.Get(id)
+		old, ok := s.team.Views.Get(id)
 		if !ok {
 			writeErr(w, http.StatusNotFound, "no such view")
 			return
@@ -259,14 +259,14 @@ func (s *Server) handleViewSave(w http.ResponseWriter, r *http.Request) {
 		}
 		in.ID, in.Owner, in.Created, action = id, old.Owner, old.Created, "view.update"
 	} else {
-		in.ID, in.Owner, in.Created = pro.NewID("vw"), displayName(u), now
+		in.ID, in.Owner, in.Created = team.NewID("vw"), displayName(u), now
 	}
 	in.Updated = now
-	if err := s.pro.ValidateView(&in); err != nil {
+	if err := s.team.ValidateView(&in); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if err := s.pro.Views.Put(in); err != nil {
+	if err := s.team.Views.Put(in); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -275,7 +275,7 @@ func (s *Server) handleViewSave(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleViewDelete(w http.ResponseWriter, r *http.Request) {
-	old, ok := s.pro.Views.Get(r.PathValue("id"))
+	old, ok := s.team.Views.Get(r.PathValue("id"))
 	if !ok {
 		writeErr(w, http.StatusNotFound, "no such view")
 		return
@@ -284,15 +284,15 @@ func (s *Server) handleViewDelete(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusForbidden, "only "+old.Owner+" or an admin can delete this view")
 		return
 	}
-	s.pro.Views.Delete(old.ID)
+	s.team.Views.Delete(old.ID)
 	s.audit(r, old.Cluster, "view.delete", old.Name, "ok", "")
 	writeJSON(w, 200, map[string]any{"deleted": old.ID})
 }
 
 func (s *Server) handleDashboards(w http.ResponseWriter, r *http.Request) {
 	u, cl := userFrom(r), r.URL.Query().Get("cluster")
-	out := []pro.Dashboard{}
-	for _, d := range s.pro.Dashboards.List() {
+	out := []team.Dashboard{}
+	for _, d := range s.team.Dashboards.List() {
 		if visible(u, d.Owner, d.Shared) && (cl == "" || d.Cluster == cl) {
 			out = append(out, d)
 		}
@@ -302,13 +302,13 @@ func (s *Server) handleDashboards(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleDashboardSave(w http.ResponseWriter, r *http.Request) {
 	u := userFrom(r)
-	var in pro.Dashboard
+	var in team.Dashboard
 	if !s.readBody(w, r, &in) {
 		return
 	}
 	now, action := time.Now().UTC(), "dashboard.create"
 	if id := r.PathValue("id"); id != "" {
-		old, ok := s.pro.Dashboards.Get(id)
+		old, ok := s.team.Dashboards.Get(id)
 		if !ok {
 			writeErr(w, http.StatusNotFound, "no such dashboard")
 			return
@@ -319,14 +319,14 @@ func (s *Server) handleDashboardSave(w http.ResponseWriter, r *http.Request) {
 		}
 		in.ID, in.Owner, in.Created, action = id, old.Owner, old.Created, "dashboard.update"
 	} else {
-		in.ID, in.Owner, in.Created = pro.NewID("db"), displayName(u), now
+		in.ID, in.Owner, in.Created = team.NewID("db"), displayName(u), now
 	}
 	in.Updated = now
-	if err := s.pro.ValidateDashboard(&in); err != nil {
+	if err := s.team.ValidateDashboard(&in); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if err := s.pro.Dashboards.Put(in); err != nil {
+	if err := s.team.Dashboards.Put(in); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -335,7 +335,7 @@ func (s *Server) handleDashboardSave(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleDashboardDelete(w http.ResponseWriter, r *http.Request) {
-	old, ok := s.pro.Dashboards.Get(r.PathValue("id"))
+	old, ok := s.team.Dashboards.Get(r.PathValue("id"))
 	if !ok {
 		writeErr(w, http.StatusNotFound, "no such dashboard")
 		return
@@ -344,7 +344,7 @@ func (s *Server) handleDashboardDelete(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusForbidden, "only "+old.Owner+" or an admin can delete this dashboard")
 		return
 	}
-	s.pro.Dashboards.Delete(old.ID)
+	s.team.Dashboards.Delete(old.ID)
 	s.audit(r, old.Cluster, "dashboard.delete", old.Name, "ok", "")
 	writeJSON(w, 200, map[string]any{"deleted": old.ID})
 }
@@ -352,7 +352,7 @@ func (s *Server) handleDashboardDelete(w http.ResponseWriter, r *http.Request) {
 // ---- reports ----
 
 func (s *Server) handleReports(w http.ResponseWriter, r *http.Request) {
-	list := s.pro.Reports.List()
+	list := s.team.Reports.List()
 	for i := range list {
 		from := list[i].LastRun
 		if from.IsZero() {
@@ -362,18 +362,18 @@ func (s *Server) handleReports(w http.ResponseWriter, r *http.Request) {
 			list[i].NextRun = list[i].Schedule.Next(from)
 		}
 	}
-	writeJSON(w, 200, map[string]any{"reports": list, "channels": s.pro.Notifier.Channels()})
+	writeJSON(w, 200, map[string]any{"reports": list, "channels": s.team.Notifier.Channels()})
 }
 
 func (s *Server) handleReportSave(w http.ResponseWriter, r *http.Request) {
 	u := userFrom(r)
-	var in pro.Report
+	var in team.Report
 	if !s.readBody(w, r, &in) {
 		return
 	}
 	now, action := time.Now().UTC(), "report.create"
 	if id := r.PathValue("id"); id != "" {
-		old, ok := s.pro.Reports.Get(id)
+		old, ok := s.team.Reports.Get(id)
 		if !ok {
 			writeErr(w, http.StatusNotFound, "no such report")
 			return
@@ -389,14 +389,14 @@ func (s *Server) handleReportSave(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusForbidden, "viewers cannot create reports")
 			return
 		}
-		in.ID, in.Owner, in.Created = pro.NewID("rp"), displayName(u), now
+		in.ID, in.Owner, in.Created = team.NewID("rp"), displayName(u), now
 	}
 	in.Updated, in.NextRun = now, time.Time{}
-	if err := s.pro.ValidateReport(&in); err != nil {
+	if err := s.team.ValidateReport(&in); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if err := s.pro.Reports.Put(in); err != nil {
+	if err := s.team.Reports.Put(in); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -405,7 +405,7 @@ func (s *Server) handleReportSave(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleReportDelete(w http.ResponseWriter, r *http.Request) {
-	old, ok := s.pro.Reports.Get(r.PathValue("id"))
+	old, ok := s.team.Reports.Get(r.PathValue("id"))
 	if !ok {
 		writeErr(w, http.StatusNotFound, "no such report")
 		return
@@ -414,13 +414,13 @@ func (s *Server) handleReportDelete(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusForbidden, "only "+old.Owner+" or an admin can delete this report")
 		return
 	}
-	s.pro.Reports.Delete(old.ID)
+	s.team.Reports.Delete(old.ID)
 	s.audit(r, old.Cluster, "report.delete", old.Name, "ok", "")
 	writeJSON(w, 200, map[string]any{"deleted": old.ID})
 }
 
 func (s *Server) handleReportRun(w http.ResponseWriter, r *http.Request) {
-	rep, ok := s.pro.Reports.Get(r.PathValue("id"))
+	rep, ok := s.team.Reports.Get(r.PathValue("id"))
 	if !ok {
 		writeErr(w, http.StatusNotFound, "no such report")
 		return
@@ -429,20 +429,20 @@ func (s *Server) handleReportRun(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusForbidden, "viewers cannot send reports")
 		return
 	}
-	err := s.pro.RunReport(r.Context(), rep)
+	err := s.team.RunReport(r.Context(), rep)
 	s.audit(r, rep.Cluster, "report.run", rep.Name, outcomeOf(err), errText(err))
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, err.Error())
 		return
 	}
-	rep, _ = s.pro.Reports.Get(rep.ID)
+	rep, _ = s.team.Reports.Get(rep.ID)
 	writeJSON(w, 200, rep)
 }
 
 // ---- fleet ----
 
 func (s *Server) handleFleet(w http.ResponseWriter, r *http.Request) {
-	out := make([]pro.FleetRow, len(s.cfg.Clusters))
+	out := make([]team.FleetRow, len(s.cfg.Clusters))
 	var wg sync.WaitGroup
 	for i := range s.cfg.Clusters {
 		c := s.clients[s.cfg.Clusters[i].Name]
@@ -455,7 +455,7 @@ func (s *Server) handleFleet(w http.ResponseWriter, r *http.Request) {
 			if topo, err := s.topo.Get(ctx, c); err == nil {
 				remote, nodes = topo.Cluster, max(len(topo.Nodes), 1)
 			}
-			out[i] = pro.Fleet(ctx, c, remote, nodes)
+			out[i] = team.Fleet(ctx, c, remote, nodes)
 		}()
 	}
 	wg.Wait()

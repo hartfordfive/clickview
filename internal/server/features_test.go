@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"clickview/internal/pro"
+	"clickview/internal/team"
 )
 
 const users = `auth:
@@ -42,7 +42,7 @@ func TestAlertsRolesAndValidation(t *testing.T) {
 	if w.Code != 200 {
 		t.Fatalf("operator create: %d %s", w.Code, w.Body)
 	}
-	var got pro.AlertRule
+	var got team.AlertRule
 	json.Unmarshal(w.Body.Bytes(), &got)
 	if got.Owner != "olga" || got.For != 1 || len(p.Alerts.List()) != 1 {
 		t.Fatalf("saved rule: %+v", got)
@@ -77,7 +77,7 @@ func TestAuditLogRecordsChanges(t *testing.T) {
 		t.Errorf("operator read the audit log: %d", w.Code)
 	}
 	w := do(h, "GET", "/api/audit", "ann", "pw-ann-123456", "", nil)
-	var out struct{ Events []pro.Event }
+	var out struct{ Events []team.Event }
 	json.Unmarshal(w.Body.Bytes(), &out)
 	if len(out.Events) != 3 {
 		t.Fatalf("want 3 events (write, refused, failed login), got %d: %s", len(out.Events), w.Body)

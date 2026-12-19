@@ -17,7 +17,7 @@ a team share the work of looking after ClickHouse:
 storage:                          # where everything below is saved (see "Storage")
   type: file                      # file (default), sqlite or postgres
   dir: ./clickview-data
-pro:
+team:
   public_url: https://clickview.example.com
   audit:
     retention_days: 90
@@ -57,7 +57,7 @@ user's preferences and the audit log are saved in one backend, picked by the
 | `sqlite`   | One SQLite database file (pure Go driver, no cgo) | `path`, default `<dir>/clickview.db` |
 | `postgres` | A PostgreSQL database. clickview creates tables `clickview_records` and `clickview_audit` on start | `dsn` (e.g. `postgres://clickview:${CLICKVIEW_PG_PASSWORD}@db:5432/clickview?sslmode=require`) or `dsn_file` |
 
-`pro.data_dir`, the old name of `storage.dir`, is still read. Each clickview
+`team.data_dir`, the old name of `storage.dir`, is still read. Each clickview
 loads the store at startup and keeps it in memory, so two clickview
 processes must not share one store. Switching backends starts empty: the data
 of the old backend is not copied. Back up the folder, the SQLite file or the
@@ -134,5 +134,5 @@ queries in the last hour. Problems are coloured. Click a row to open that cluste
 
 ## Where the code is
 
-`internal/pro/` (the package name is historical), `internal/server/pro.go`
-and `web/static/pro.js`. The config block is still called `pro:`.
+`internal/team/` (the package name is historical), `internal/server/team.go`
+and `web/static/team.js`. The config block is still called `team:`.

@@ -44,9 +44,9 @@ type Config struct {
 	Metrics MetricsConfig `yaml:"metrics"`
 	// Clusters is the list of ClickHouse clusters the tool can reach.
 	Clusters []Cluster `yaml:"clusters"`
-	// Pro configures the team features (alerts, shared views, audit log,
+	// Team configures the team features (alerts, shared views, audit log,
 	// reports). They are free; the block keeps its historical name.
-	Pro ProConfig `yaml:"pro"`
+	Team TeamConfig `yaml:"team"`
 	// Storage says where clickview keeps what it saves: alerts, views,
 	// dashboards, reports, each user's preferences and the audit log.
 	Storage StorageConfig `yaml:"storage"`
@@ -75,8 +75,8 @@ type StorageConfig struct {
 	DSNFile string `yaml:"dsn_file,omitempty"`
 }
 
-// ProConfig is the pro: block (team features, all free).
-type ProConfig struct {
+// TeamConfig is the team: block (team features, all free).
+type TeamConfig struct {
 	// DataDir is the old name of storage.dir, still read when storage.dir
 	// is not set. After loading it always equals storage.dir.
 	DataDir string `yaml:"data_dir,omitempty"`
@@ -92,7 +92,7 @@ type ProConfig struct {
 	Channels []Channel `yaml:"channels,omitempty"`
 }
 
-// AuditConfig is the pro.audit: block.
+// AuditConfig is the team.audit: block.
 type AuditConfig struct {
 	// RetentionDays: entries older than this are deleted. Default 90.
 	RetentionDays int `yaml:"retention_days,omitempty"`
@@ -101,7 +101,7 @@ type AuditConfig struct {
 	LogReads bool `yaml:"log_reads,omitempty"`
 }
 
-// SMTPConfig is the pro.smtp: block.
+// SMTPConfig is the team.smtp: block.
 type SMTPConfig struct {
 	Host         string `yaml:"host"`
 	Port         int    `yaml:"port,omitempty"` // default 587
@@ -117,7 +117,7 @@ type SMTPConfig struct {
 const (
 	ChannelSlack        = "slack"        // Slack incoming webhook URL
 	ChannelWebhook      = "webhook"      // any URL, receives a JSON POST
-	ChannelEmail        = "email"        // needs pro.smtp
+	ChannelEmail        = "email"        // needs team.smtp
 	ChannelPagerDuty    = "pagerduty"    // Events API v2 routing key
 	ChannelAlertmanager = "alertmanager" // Prometheus Alertmanager base URL
 )
@@ -331,10 +331,10 @@ func Parse(raw []byte) (*Config, error) {
 	if err := c.loadAuth(); err != nil {
 		return nil, err
 	}
-	if err := c.Pro.check(); err != nil {
+	if err := c.Team.check(); err != nil {
 		return nil, err
 	}
-	if err := c.Storage.check(&c.Pro); err != nil {
+	if err := c.Storage.check(&c.Team); err != nil {
 		return nil, err
 	}
 	if c.Queries.RefreshInterval.Duration == 0 {
@@ -508,12 +508,12 @@ func (c *Config) Cluster(name string) (*Cluster, bool) {
 	return nil, false
 }
 
-// check fills in storage: defaults. pro.data_dir is the old name of dir.
-func (s *StorageConfig) check(p *ProConfig) error {
+// check fills in storage: defaults. team.data_dir is the old name of dir.
+func (s *StorageConfig) check(p *TeamConfig) error {
 	if s.Dir == "" {
 		s.Dir = p.DataDir
 	} else if p.DataDir != "" && p.DataDir != s.Dir {
-		return fmt.Errorf("config: storage.dir and pro.data_dir (its old name) are both set: keep storage.dir")
+		return fmt.Errorf("config: storage.dir and team.data_dir (its old name) are both set: keep storage.dir")
 	}
 	if s.Dir == "" {
 		s.Dir = "./clickview-data"
@@ -550,15 +550,15 @@ func (s *StorageConfig) check(p *ProConfig) error {
 	return nil
 }
 
-// check fills in pro: defaults and validates channels.
-func (p *ProConfig) check() error {
+// check fills in team: defaults and validates channels.
+func (p *TeamConfig) check() error {
 	p.PublicURL = strings.TrimRight(p.PublicURL, "/")
 	if p.Audit.RetentionDays <= 0 {
 		p.Audit.RetentionDays = 90
 	}
 	if p.SMTP != nil {
 		if p.SMTP.Host == "" || p.SMTP.From == "" {
-			return fmt.Errorf("config: pro.smtp needs host and from")
+			return fmt.Errorf("config: team.smtp needs host and from")
 		}
 		if p.SMTP.Port == 0 {
 			p.SMTP.Port = 587
@@ -568,9 +568,9 @@ func (p *ProConfig) check() error {
 			p.SMTP.TLS = "starttls"
 		case "starttls", "tls", "none":
 		default:
-			return fmt.Errorf("config: pro.smtp.tls must be starttls, tls or none")
+			return fmt.Errorf("config: team.smtp.tls must be starttls, tls or none")
 		}
-		if err := readSecret(&p.SMTP.Password, p.SMTP.PasswordFile, "pro.smtp.password_file"); err != nil {
+		if err := readSecret(&p.SMTP.Password, p.SMTP.PasswordFile, "team.smtp.password_file"); err != nil {
 			return err
 		}
 	}
@@ -578,19 +578,19 @@ func (p *ProConfig) check() error {
 	for i := range p.Channels {
 		ch := &p.Channels[i]
 		if ch.Name == "" || seen[ch.Name] {
-			return fmt.Errorf("config: pro.channels #%d: a unique name is required", i+1)
+			return fmt.Errorf("config: team.channels #%d: a unique name is required", i+1)
 		}
 		seen[ch.Name] = true
-		if err := readSecret(&ch.URL, ch.URLFile, "pro.channels "+ch.Name+" url_file"); err != nil {
+		if err := readSecret(&ch.URL, ch.URLFile, "team.channels "+ch.Name+" url_file"); err != nil {
 			return err
 		}
-		if err := readSecret(&ch.RoutingKey, ch.RoutingKeyFile, "pro.channels "+ch.Name+" routing_key_file"); err != nil {
+		if err := readSecret(&ch.RoutingKey, ch.RoutingKeyFile, "team.channels "+ch.Name+" routing_key_file"); err != nil {
 			return err
 		}
 		switch ch.Type {
 		case ChannelSlack, ChannelWebhook:
 			if !httpURL(ch.URL) {
-				return fmt.Errorf("config: pro.channels %s: url must be an http(s) URL", ch.Name)
+				return fmt.Errorf("config: team.channels %s: url must be an http(s) URL", ch.Name)
 			}
 		case ChannelAlertmanager:
 			if ch.URL != "" {
@@ -598,26 +598,26 @@ func (p *ProConfig) check() error {
 				ch.URL = ""
 			}
 			if len(ch.URLs) == 0 {
-				return fmt.Errorf("config: pro.channels %s: alertmanager needs urls: [one per peer]", ch.Name)
+				return fmt.Errorf("config: team.channels %s: alertmanager needs urls: [one per peer]", ch.Name)
 			}
 			for _, u := range ch.URLs {
 				if !httpURL(u) {
-					return fmt.Errorf("config: pro.channels %s: %q is not an http(s) URL", ch.Name, u)
+					return fmt.Errorf("config: team.channels %s: %q is not an http(s) URL", ch.Name, u)
 				}
 			}
 		case ChannelEmail:
 			if len(ch.To) == 0 {
-				return fmt.Errorf("config: pro.channels %s: email needs to: [addresses]", ch.Name)
+				return fmt.Errorf("config: team.channels %s: email needs to: [addresses]", ch.Name)
 			}
 			if p.SMTP == nil {
-				return fmt.Errorf("config: pro.channels %s: email needs a pro.smtp block", ch.Name)
+				return fmt.Errorf("config: team.channels %s: email needs a team.smtp block", ch.Name)
 			}
 		case ChannelPagerDuty:
 			if ch.RoutingKey == "" {
-				return fmt.Errorf("config: pro.channels %s: pagerduty needs routing_key", ch.Name)
+				return fmt.Errorf("config: team.channels %s: pagerduty needs routing_key", ch.Name)
 			}
 		default:
-			return fmt.Errorf("config: pro.channels %s: type must be slack, webhook, email, pagerduty or alertmanager", ch.Name)
+			return fmt.Errorf("config: team.channels %s: type must be slack, webhook, email, pagerduty or alertmanager", ch.Name)
 		}
 	}
 	return nil

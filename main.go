@@ -19,9 +19,9 @@ import (
 	"clickview/internal/ch"
 	"clickview/internal/config"
 	"clickview/internal/metrics"
-	"clickview/internal/pro"
 	"clickview/internal/server"
 	"clickview/internal/store"
+	"clickview/internal/team"
 	"clickview/internal/topology"
 	"clickview/web"
 )
@@ -120,12 +120,12 @@ func run(args []string) int {
 	}
 	defer st.Close()
 	slog.Info("storage", "type", st.Kind(), "where", storageWhere(cfg.Storage))
-	proFeatures, err := pro.New(&cfg.Pro, clients, st)
+	teamFeatures, err := team.New(&cfg.Team, clients, st)
 	if err != nil {
-		slog.Error("pro", "err", err)
+		slog.Error("team", "err", err)
 		return 1
 	}
-	proFeatures.Run(ctx)
+	teamFeatures.Run(ctx)
 
 	topo := topology.NewResolver()
 	var poller *metrics.Poller
@@ -142,7 +142,7 @@ func run(args []string) int {
 	}
 	srv := &http.Server{
 		Addr:              cfg.Listen,
-		Handler:           server.New(cfg, clients, poller, topo, web.Static(), proFeatures).Handler(),
+		Handler:           server.New(cfg, clients, poller, topo, web.Static(), teamFeatures).Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       60 * time.Second,
 		WriteTimeout:      slowest + 30*time.Second,

@@ -86,7 +86,7 @@ metrics:
 # the Fleet page are free and always on. This block only says where alerts
 # and reports are sent (their data goes to storage: above). See docs/TEAM.md.
 #
-# pro:
+# team:
 #   public_url: https://clickview.example.com   # links in alerts and reports
 #   audit:
 #     retention_days: 90
