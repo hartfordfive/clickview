@@ -18,6 +18,8 @@ no license key.
   partition, disk full, failed queries and stuck mutations. Includes a preview
   ("would it fire now?") and a "send a test" button.
 - "🔔 Alert…" in Explore turns the current search into a row-count alert.
+- "Debug query" in Explore shows the SQL the current search sends to ClickHouse
+  (rows and histogram) without running it, with copy and "Open in console".
 - **Notification channels** set up in the config (`pro.channels`): Slack,
   email (SMTP), PagerDuty (Events API v2), generic webhooks and Prometheus
   Alertmanager.

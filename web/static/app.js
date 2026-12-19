@@ -2573,7 +2573,7 @@ async function renderExplore(el, query) {
     AND (engine LIKE '%MergeTree%' OR engine IN ('Distributed', 'Memory', 'Log', 'TinyLog', 'StripeLog') OR engine LIKE '%View') ORDER BY database, name`);
   const names = tables.map((t) => `${t.database}.${t.name}`);
   const initial = query.get("table") || localStorage.getItem(`clickview.explore.${state.cluster.name}`) || names.find((n) => /otel_logs$/.test(n)) || names[0] || "";
-  el.innerHTML = pageHead("Explore", `<span class="badge" title="Dynamic fields live in this browser only: nothing is changed on the server">dynamic fields: browser only</span>`) + `
+  el.innerHTML = pageHead("Explore", `<span class="badge" title="Dynamic fields live in this browser only: nothing is changed on the server">dynamic fields: browser only</span><button class="sm" id="ex-debug" title="Show the SQL this search sends to ClickHouse, without running it">Debug query</button>`) + `
     <div class="toolbar">
       <input type="text" id="ex-table" list="ex-list" value="${esc(initial)}" placeholder="database.table" style="min-width:260px">
       <datalist id="ex-list">${names.map((n) => `<option value="${esc(n)}">`).join("")}</datalist>
@@ -2667,15 +2667,22 @@ async function renderExplore(el, query) {
     await search();
   };
 
-  const search = async () => {
-    Object.assign(ui, { range: $("#ex-range").value, where: $("#ex-where").value.trim(), limit: Number($("#ex-limit").value) });
-    if (db) prefs.set(`explore.where:${state.cluster.name}.${db}.${t}`, ui.where);
-    if (!db) return;
+  // readForm takes the toolbar's current values (range, WHERE, rows).
+  const readForm = () => Object.assign(ui, { range: $("#ex-range").value, where: $("#ex-where").value.trim(), limit: Number($("#ex-limit").value) });
+  // rowsQuery is the SELECT that fetches the rows shown in the table.
+  const rowsQuery = () => {
     const known = new Set([...cols.map((c) => c.name), ...rf.map((f) => f.name)]);
     const visible = [...shown].filter((n) => known.has(n));
     const select = [...visible.filter((n) => !rf.some((f) => f.name === n)).map(ident), ...rfSelect()].join(",\n  ") || "*";
     const order = timeCol ? `\nORDER BY ${ident(timeCol)} DESC` : "";
-    const q = `SELECT\n  ${select}\nFROM ${fq(db, t)}\nWHERE ${whereSQL()}${order}\nLIMIT ${ui.limit}`;
+    return { q: `SELECT\n  ${select}\nFROM ${fq(db, t)}\nWHERE ${whereSQL()}${order}\nLIMIT ${ui.limit}`, visible };
+  };
+
+  const search = async () => {
+    readForm();
+    if (db) prefs.set(`explore.where:${state.cluster.name}.${db}.${t}`, ui.where);
+    if (!db) return;
+    const { q, visible } = rowsQuery();
     $("#ex-sql").innerHTML = sqlHTML(q) + `<div style="margin-top:8px"><button class="sm" id="ex-console">Open in console</button></div>`;
     $("#ex-console").onclick = () => openInConsole(q);
     $("#ex-results").innerHTML = `<div class="loading">Searching…</div>`;
@@ -2705,11 +2712,14 @@ async function renderExplore(el, query) {
   };
 
   // Rows over time for the current filter (dynamic fields allowed in it).
+  // A subquery defines the dynamic fields so the WHERE box can use them.
+  const histFrom = () => `(SELECT ${[rf.some((f) => f.name === timeCol) ? "" : ident(timeCol), ...rfSelect()].filter(Boolean).join(", ")} FROM ${fq(db, t)} WHERE ${whereSQL()})`;
+  const histQuery = (from, step) => `SELECT toUInt32(toStartOfInterval(toDateTime(${ident(timeCol)}), INTERVAL ${step} SECOND)) AS b, count() AS c FROM ${from} GROUP BY b ORDER BY b`;
+  const HIST_STEPS = { "15m": 30, "1h": 60, "24h": 1800, "7d": 3 * 3600, "30d": 12 * 3600 };
   const histogram = async () => {
-    // A subquery defines the dynamic fields so the WHERE box can use them.
-    const from = `(SELECT ${[rf.some((f) => f.name === timeCol) ? "" : ident(timeCol), ...rfSelect()].filter(Boolean).join(", ")} FROM ${fq(db, t)} WHERE ${whereSQL()})`;
+    const from = histFrom();
     const span = EX_RANGES[ui.range] ? ui.range : "all";
-    let step = { "15m": 30, "1h": 60, "24h": 1800, "7d": 3 * 3600, "30d": 12 * 3600 }[span], first = null, last = null;
+    let step = HIST_STEPS[span], first = null, last = null;
     if (span === "all") {
       // All time: about 200 bars between the oldest and newest row, in whole minutes/hours/days.
       const [mm] = await sql(`SELECT toUInt32(min(toDateTime(${ident(timeCol)}))) AS a, toUInt32(max(toDateTime(${ident(timeCol)}))) AS z FROM ${from}`);
@@ -2717,8 +2727,31 @@ async function renderExplore(el, query) {
       const raw = Math.max(60, Math.ceil(((last || 0) - (first || 0)) / 200));
       step = [60, 300, 900, 1800, 3600, 3 * 3600, 6 * 3600, 12 * 3600, 86400, 7 * 86400, 30 * 86400].find((x) => x >= raw) || 30 * 86400;
     }
-    const q2 = `SELECT toUInt32(toStartOfInterval(toDateTime(${ident(timeCol)}), INTERVAL ${step} SECOND)) AS b, count() AS c FROM ${from} GROUP BY b ORDER BY b`;
-    return { step, rows: await sql(q2), span, first, last };
+    return { step, rows: await sql(histQuery(from, step)), span, first, last };
+  };
+
+  // Debug query: the SQL a search with the toolbar's current values would
+  // send to ClickHouse, shown without running anything.
+  const debugQuery = () => {
+    readForm();
+    if (!db) return toast("Pick a table first", true);
+    const { q } = rowsQuery();
+    const block = (label, text) => `<h3 style="margin:14px 0 6px">${label}</h3><div class="panel">${sqlHTML(text)}</div>`;
+    let body = block("Rows", q);
+    if (timeCol) {
+      const span = EX_RANGES[ui.range] ? ui.range : "all";
+      const from = histFrom();
+      body += span === "all"
+        ? block("Histogram, step 1: time span", `SELECT toUInt32(min(toDateTime(${ident(timeCol)}))) AS a, toUInt32(max(toDateTime(${ident(timeCol)}))) AS z FROM ${from}`) +
+          block("Histogram, step 2: rows per bucket (the step is picked from the span, about 200 bars)", histQuery(from, "<step>"))
+        : block("Histogram", histQuery(from, HIST_STEPS[span]));
+    }
+    body = `<p class="muted small">clickview sends these statements to ClickHouse as they are, with settings on the HTTP request: <code>default_format=JSON</code>, <code>readonly=2</code> and <code>skip_unavailable_shards=1</code>. Nothing here has been run.</p>` + body;
+    modal({ title: `Debug query · ${db}.${t}`, body, wide: true, buttons: [
+      { label: "Copy rows query", onClick: () => { navigator.clipboard?.writeText(q); toast("Query copied"); return false; } },
+      { label: "Open in console", onClick: () => openInConsole(q) },
+      { label: "Close", cls: "primary" },
+    ] });
   };
   const drawHist = ({ step, rows, span, last }) => {
     const secs = { "15m": 900, "1h": 3600, "24h": 86400, "7d": 604800, "30d": 2592000 }[span];
@@ -2847,6 +2880,7 @@ async function renderExplore(el, query) {
 
   $("#ex-add").onclick = () => editField(null);
   $("#ex-go").onclick = search;
+  $("#ex-debug").onclick = debugQuery;
   $("#ex-where").onkeydown = (e) => { if (e.key === "Enter") search(); };
   $("#ex-range").onchange = search;
   $("#ex-time").onchange = () => {
