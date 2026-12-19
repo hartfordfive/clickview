@@ -514,11 +514,13 @@
       </div>
       <div class="card reveal">
         <h3>Where alerts and reports go</h3>
-        <p>Channels live in your config, because they hold secrets. Everything else is set up in the UI and kept as small JSON files on disk.</p>
+        <p>Channels live in your config, because they hold secrets. Everything else is set up in the UI and saved in JSON files, SQLite or PostgreSQL.</p>
         <div class="term">
           <div class="term-bar"><i></i><i></i><i></i><span>config.yaml</span><button class="copy" data-copy="team-yaml">copy</button></div>
-<pre id="team-yaml"><span class="c-blu">pro</span>:
-  <span class="c-blu">data_dir</span>: /var/lib/clickview
+<pre id="team-yaml"><span class="c-blu">storage</span>:
+  <span class="c-blu">type</span>: sqlite
+  <span class="c-blu">path</span>: /var/lib/clickview/clickview.db
+<span class="c-blu">pro</span>:
   <span class="c-blu">channels</span>:
     - { <span class="c-blu">name</span>: ops-slack, <span class="c-blu">type</span>: slack, <span class="c-blu">url</span>: ${SLACK_WEBHOOK_URL} }</pre>
         </div>

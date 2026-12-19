@@ -15,6 +15,7 @@ import (
 	"clickview/internal/ch"
 	"clickview/internal/config"
 	"clickview/internal/sqlguard"
+	"clickview/internal/store"
 )
 
 // Pro is everything the team features (alerts, shared views, reports,
@@ -31,37 +32,47 @@ type Pro struct {
 	Views      *Collection[View]
 	Dashboards *Collection[Dashboard]
 	Reports    *Collection[Report]
+	Prefs      *Collection[UserPrefs]
+	// Store is where all of the above is saved.
+	Store store.Backend
 
 	now func() time.Time
 }
 
-// New opens (and creates if needed) the data directory, pro.data_dir.
-func New(cfg *config.ProConfig, clients map[string]*ch.Client) (*Pro, error) {
+// New loads everything the team features keep from the storage backend.
+// A nil backend means the file backend in cfg.DataDir (used by tests).
+func New(cfg *config.ProConfig, clients map[string]*ch.Client, be store.Backend) (*Pro, error) {
 	p := &Pro{cfg: cfg, clients: clients, Notifier: NewNotifier(cfg), now: time.Now}
-	dir := cfg.DataDir
-	if err := mkdir(dir); err != nil {
-		return nil, fmt.Errorf("pro.data_dir: %w", err)
+	if be == nil {
+		var err error
+		if be, err = store.OpenFile(cfg.DataDir); err != nil {
+			return nil, err
+		}
 	}
+	p.Store = be
 	var err error
-	if p.Alerts, err = OpenCollection(dir, "alerts", func(r *AlertRule) string { return r.ID }); err != nil {
+	if p.Alerts, err = OpenCollection(be, "alerts", func(r *AlertRule) string { return r.ID }); err != nil {
 		return nil, err
 	}
-	if p.AlertState, err = OpenCollection(dir, "alert-state", func(r *AlertState) string { return r.RuleID }); err != nil {
+	if p.AlertState, err = OpenCollection(be, "alert-state", func(r *AlertState) string { return r.RuleID }); err != nil {
 		return nil, err
 	}
-	if p.AlertLog, err = OpenCollection(dir, "alert-history", func(r *AlertEvent) string { return r.ID }); err != nil {
+	if p.AlertLog, err = OpenCollection(be, "alert-history", func(r *AlertEvent) string { return r.ID }); err != nil {
 		return nil, err
 	}
-	if p.Views, err = OpenCollection(dir, "views", func(r *View) string { return r.ID }); err != nil {
+	if p.Views, err = OpenCollection(be, "views", func(r *View) string { return r.ID }); err != nil {
 		return nil, err
 	}
-	if p.Dashboards, err = OpenCollection(dir, "dashboards", func(r *Dashboard) string { return r.ID }); err != nil {
+	if p.Dashboards, err = OpenCollection(be, "dashboards", func(r *Dashboard) string { return r.ID }); err != nil {
 		return nil, err
 	}
-	if p.Reports, err = OpenCollection(dir, "reports", func(r *Report) string { return r.ID }); err != nil {
+	if p.Reports, err = OpenCollection(be, "reports", func(r *Report) string { return r.ID }); err != nil {
 		return nil, err
 	}
-	if p.Audit, err = OpenAudit(dir, cfg.Audit.RetentionDays); err != nil {
+	if p.Prefs, err = OpenCollection(be, "preferences", func(r *UserPrefs) string { return r.User }); err != nil {
+		return nil, err
+	}
+	if p.Audit, err = OpenAudit(be, cfg.Audit.RetentionDays); err != nil {
 		return nil, fmt.Errorf("audit log: %w", err)
 	}
 	return p, nil

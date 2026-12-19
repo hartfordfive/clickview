@@ -132,8 +132,10 @@ const oneLine = (sql, n = 160) => { const s = String(sql || "").replace(/\s+/g, 
 
 // ---------------------------------------------------------------- preferences (localStorage)
 //
-// Everything clickview remembers lives in this browser's localStorage under
-// keys starting with "clickview.":
+// Everything clickview remembers is read and written in localStorage under
+// keys starting with "clickview.". prefsync.js keeps these keys on the server
+// for the signed-in user (the storage: backend), so they follow the user to
+// any browser; localStorage is the working copy:
 //
 //   clickview.prefs                    page choices: filters, checkboxes, ranges, limits, refresh…
 //   clickview.consoleTabs              SQL console tabs
@@ -309,8 +311,11 @@ function showSettings() {
   const sum = settingsSummary();
   const rows = Object.entries(sum).map(([k, n]) => `<tr><td>${esc(k)}</td><td class="num">${fmtNum(n)}</td></tr>`).join("") || `<tr><td colspan="2" class="muted">Nothing saved yet.</td></tr>`;
   modal({ title: "Settings & backup", wide: false, body: `
-    <p>clickview remembers your choices in <b>this browser</b> (localStorage): filters and checkboxes on every page, time ranges and row limits,
-      auto-refresh intervals, SQL console tabs and history, and the dynamic fields and columns of Explore.</p>
+    <p>clickview remembers your choices: filters and checkboxes on every page, time ranges and row limits,
+      auto-refresh intervals, SQL console tabs and history, and the dynamic fields and columns of Explore.
+      ${window.clickviewPrefs
+        ? `They are saved on the clickview server for <b>${esc(window.clickviewPrefs.user)}</b> (${esc(window.clickviewPrefs.storage)} storage), so they follow you to any browser.`
+        : `The server could not be reached, so for now they are kept in <b>this browser</b> only.`}</p>
     <table class="feat"><thead><tr><th>Saved here</th><th class="num">Items</th></tr></thead><tbody>${rows}</tbody></table>
     <h4>Export</h4>
     <p class="small">Downloads a JSON file you can keep as a backup or load in another browser. It <b>never contains credentials</b>:
@@ -325,8 +330,8 @@ function showSettings() {
       <button id="imp-go" disabled>Import</button></div>
     <div id="imp-out"></div>`,
     buttons: [{ label: "Reset all…", cls: "danger", onClick: async () => {
-      if (!(await confirmDialog("Reset clickview settings", "<p>Forget every saved preference, console tab, history entry and dynamic field in this browser? Export first if you may want them back.</p>", "Reset"))) return false;
-      clearSettings(); location.reload();
+      if (!(await confirmDialog("Reset clickview settings", "<p>Forget every saved preference, console tab, history entry and dynamic field (here and on the server)? Export first if you may want them back.</p>", "Reset"))) return false;
+      clearSettings(); await window.clickviewPrefs?.flush(); location.reload();
     } }, { label: "⤓ Export", cls: "primary", onClick: () => { exportSettings(); return false; } }, { label: "Close" }] });
   let parsed = null;
   $("#imp-file").onchange = async (e) => {
@@ -354,7 +359,7 @@ function showSettings() {
     }
     prefs.reload();
     toast(`Imported ${parsed.ok.length} entries; reloading`);
-    setTimeout(() => location.reload(), 600);
+    Promise.resolve(window.clickviewPrefs?.flush()).finally(() => setTimeout(() => location.reload(), 600));
   };
 }
 
@@ -1899,7 +1904,7 @@ async function renderConsole(el) {
     <div class="result-meta" id="c-meta"></div>
     <div id="c-out"></div>
     <div class="history"><div class="muted small" style="cursor:default">History (click to load into this tab)</div><div id="c-hist"></div></div>
-    <p class="muted small">Double-click a tab to rename it. Tabs are saved in this browser. <code>{cluster}</code> is replaced by the remote cluster name (${esc(state.topo?.cluster || "none")}).</p>
+    <p class="muted small">Double-click a tab to rename it. Tabs are saved with your preferences. <code>{cluster}</code> is replaced by the remote cluster name (${esc(state.topo?.cluster || "none")}).</p>
     ${state.cluster?.read_only ? `<p class="muted small">This cluster is read-only: only SELECT, SHOW, DESCRIBE, EXPLAIN and EXISTS are allowed.</p>`
       : role() !== "admin" ? `<p class="muted small">Your role (${esc(role())}) allows read statements${role() === "operator" ? " plus KILL QUERY / MUTATION, SYSTEM FLUSH LOGS, SYSTEM DROP … CACHE, SYSTEM SYNC / RESTART REPLICA, SYSTEM START … and CHECK TABLE" : ""}.</p>` : ""}`;
 
@@ -2534,7 +2539,7 @@ async function ttlTab(db, t) {
 // ---------------------------------------------------------------- explore + dynamic fields
 //
 // Browse a table's rows, like Kibana Discover. "Dynamic fields" are named
-// ClickHouse expressions kept in this browser (localStorage), never on the
+// ClickHouse expressions kept with the user's preferences, never on the
 // server: they are added to the generated SELECT as `expr AS name`, so they
 // can be shown, filtered on (WHERE can use the alias) and grouped by.
 //
@@ -2573,7 +2578,7 @@ async function renderExplore(el, query) {
     AND (engine LIKE '%MergeTree%' OR engine IN ('Distributed', 'Memory', 'Log', 'TinyLog', 'StripeLog') OR engine LIKE '%View') ORDER BY database, name`);
   const names = tables.map((t) => `${t.database}.${t.name}`);
   const initial = query.get("table") || localStorage.getItem(`clickview.explore.${state.cluster.name}`) || names.find((n) => /otel_logs$/.test(n)) || names[0] || "";
-  el.innerHTML = pageHead("Explore", `<span class="badge" title="Dynamic fields live in this browser only: nothing is changed on the server">dynamic fields: browser only</span><button class="sm" id="ex-debug" title="Show the SQL this search sends to ClickHouse, without running it">Debug query</button>`) + `
+  el.innerHTML = pageHead("Explore", `<span class="badge" title="Dynamic fields are saved with your preferences: nothing is changed in ClickHouse">dynamic fields: no table changes</span><button class="sm" id="ex-debug" title="Show the SQL this search sends to ClickHouse, without running it">Debug query</button>`) + `
     <div class="toolbar">
       <input type="text" id="ex-table" list="ex-list" value="${esc(initial)}" placeholder="database.table" style="min-width:260px">
       <datalist id="ex-list">${names.map((n) => `<option value="${esc(n)}">`).join("")}</datalist>
@@ -2798,7 +2803,7 @@ async function renderExplore(el, query) {
     const mapCols = cols.filter((c) => /^Map/.test(c.type));
     const f = orig ? { ...orig } : { name: "", expr: "", type: "", tpl: "regex", src: strCols.find((c) => /body|message|msg|log/i.test(c.name))?.name || strCols[0]?.name || cols[0].name, param: RF_TEMPLATES.regex.def };
     const p = modal({ title: orig ? `Edit dynamic field ${orig.name}` : "New dynamic field", wide: true, body: `
-      <p class="muted small">A dynamic field is a ClickHouse expression evaluated when you search, like an Elasticsearch runtime field. It is saved in this browser for
+      <p class="muted small">A dynamic field is a ClickHouse expression evaluated when you search, like an Elasticsearch runtime field. It is saved with your preferences for
         <b>${esc(db)}.${esc(t)}</b> only: the table is not changed. Use its name in the WHERE box, as a column, or in Top values.</p>
       <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px">
         <div class="form-row"><label>Name</label><input type="text" id="rf-name" value="${esc(f.name)}" placeholder="latency_ms" spellcheck="false"></div>

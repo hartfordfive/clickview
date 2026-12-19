@@ -70,7 +70,7 @@
     </div>
   </div>
   <div id="toasts" class="toasts"></div>
-  <script src="/static/pro.js"></script>
-  <script src="/static/app.js"></script>
+  <!-- prefsync.js loads the user's saved preferences, then the UI scripts in this order. -->
+  <script src="/static/prefsync.js" data-load="/static/pro.js /static/app.js"></script>
 </body>
 </html>

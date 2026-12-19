@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -13,6 +14,7 @@ import (
 
 	"clickview/internal/ch"
 	"clickview/internal/config"
+	"clickview/internal/store"
 )
 
 func TestScheduleNext(t *testing.T) {
@@ -73,7 +75,7 @@ func TestAlertFiresOnceAndResolves(t *testing.T) {
 
 	cfg := &config.ProConfig{DataDir: t.TempDir(), Channels: []config.Channel{{Name: "ops", Type: "slack", URL: slack.URL}}}
 	cl, _ := ch.New(&config.Cluster{Name: "prod", URLs: []string{chs.URL}}, nil)
-	p, err := New(cfg, map[string]*ch.Client{"prod": cl})
+	p, err := New(cfg, map[string]*ch.Client{"prod": cl}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +105,7 @@ func TestAlertFiresOnceAndResolves(t *testing.T) {
 		t.Fatalf("history: %+v", h)
 	}
 	// The state survives a restart (no second FIRING message).
-	p2, _ := New(cfg, map[string]*ch.Client{"prod": cl})
+	p2, _ := New(cfg, map[string]*ch.Client{"prod": cl}, nil)
 	if st, ok := p2.AlertState.Get("al_1"); !ok || st.State != "ok" {
 		t.Fatalf("reloaded state: %+v", st)
 	}
@@ -115,7 +117,7 @@ func TestReportByEmail(t *testing.T) {
 	cfg := &config.ProConfig{DataDir: t.TempDir(), SMTP: &config.SMTPConfig{Host: "mail", Port: 587, From: "clickview@example.com"},
 		Channels: []config.Channel{{Name: "dba", Type: "email", To: []string{"dba@example.com"}}}}
 	cl, _ := ch.New(&config.Cluster{Name: "prod", URLs: []string{chs.URL}}, nil)
-	p, _ := New(cfg, map[string]*ch.Client{"prod": cl})
+	p, _ := New(cfg, map[string]*ch.Client{"prod": cl}, nil)
 	var mail string
 	p.Notifier.sendMail = func(_ *config.SMTPConfig, to []string, msg []byte) error { mail = string(msg); return nil }
 	r := Report{ID: "rp_1", Name: "Parts per host", Cluster: "prod", SQL: "SELECT host, parts FROM t", Schedule: Schedule{Every: "daily"}, Channels: []string{"dba"}, Enabled: true}
@@ -135,7 +137,7 @@ func TestReportByEmail(t *testing.T) {
 }
 
 func TestAuditSearchAndRetention(t *testing.T) {
-	a, err := OpenAudit(t.TempDir(), 30)
+	a, err := OpenAudit(mustFile(t), 30)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -191,7 +193,7 @@ func TestAlertmanagerFiringRefreshAndResolve(t *testing.T) {
 
 	cfg := &config.ProConfig{DataDir: t.TempDir(), Channels: []config.Channel{{Name: "am", Type: "alertmanager", URL: am.URL + "/", Labels: map[string]string{"team": "data"}}}}
 	cl, _ := ch.New(&config.Cluster{Name: "prod", URLs: []string{chs.URL}}, nil)
-	p, err := New(cfg, map[string]*ch.Client{"prod": cl})
+	p, err := New(cfg, map[string]*ch.Client{"prod": cl}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -268,5 +270,48 @@ func TestViewReadsOldRuntimeFields(t *testing.T) {
 	out, _ := json.Marshal(v)
 	if !strings.Contains(string(out), `"dynamic_fields"`) || strings.Contains(string(out), "runtime_fields") {
 		t.Fatalf("views must be written as dynamic_fields: %s", out)
+	}
+}
+
+func mustFile(t *testing.T) store.Backend {
+	t.Helper()
+	be, err := store.OpenFile(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return be
+}
+
+func TestPrefsPerUser(t *testing.T) {
+	be, err := store.OpenSQLite(filepath.Join(t.TempDir(), "cv.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer be.Close()
+	cfg := &config.ProConfig{DataDir: t.TempDir()}
+	p, err := New(cfg, map[string]*ch.Client{}, be)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := func(s string) *string { return &s }
+	if err := p.SetPrefs("ann", map[string]*string{"clickview.prefs": v(`{"a":1}`), "clickview.history": v(`["SELECT 1"]`)}, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.SetPrefs("ann", map[string]*string{"clickview.history": nil}, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.SetPrefs("ann", map[string]*string{"other.key": v("x")}, false); err == nil {
+		t.Fatal("keys outside clickview. must be refused")
+	}
+	// A restart reads them back from the database; bob sees none of ann's.
+	p2, err := New(cfg, map[string]*ch.Client{}, be)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := p2.PrefsOf("ann"); len(got) != 1 || got["clickview.prefs"] != `{"a":1}` {
+		t.Fatalf("ann: %v", got)
+	}
+	if got := p2.PrefsOf("bob"); len(got) != 0 {
+		t.Fatalf("bob: %v", got)
 	}
 }

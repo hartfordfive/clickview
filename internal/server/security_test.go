@@ -106,7 +106,7 @@ func testServerPro(t *testing.T, extra string) (http.Handler, *fakeCH, *pro.Pro)
 	static := fstest.MapFS{"index.html": {Data: []byte("<html></html>")}}
 	topo := topology.NewResolver()
 	cfg.Pro.DataDir = t.TempDir()
-	p, err := pro.New(&cfg.Pro, clients)
+	p, err := pro.New(&cfg.Pro, clients, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

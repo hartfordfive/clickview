@@ -2,43 +2,41 @@ package pro
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io/fs"
-	"os"
-	"path/filepath"
 	"slices"
 	"sync"
+
+	"clickview/internal/store"
 )
 
-// Collection is a list of records saved as one JSON file, e.g.
-// <data_dir>/alerts.json. It is small (tens to hundreds of records), so it
-// is kept in memory and the whole file is rewritten on every change, through
-// a temporary file and a rename so a crash never leaves half a file.
+// Collection is a list of records kept in memory and written through to
+// the storage backend on every change. Collections are small (tens to
+// hundreds of records).
 type Collection[T any] struct {
-	path  string
+	be    store.Backend // nil: memory only
+	name  string
 	key   func(*T) string
 	mu    sync.RWMutex
 	items []T
 }
 
-// OpenCollection loads <dir>/<name>.json, or starts empty. With dir ""
-// the collection lives in memory only (the free edition).
-func OpenCollection[T any](dir, name string, key func(*T) string) (*Collection[T], error) {
-	c := &Collection[T]{key: key}
-	if dir == "" {
+// OpenCollection loads the collection from the backend, or starts empty.
+// With a nil backend the collection lives in memory only.
+func OpenCollection[T any](be store.Backend, name string, key func(*T) string) (*Collection[T], error) {
+	c := &Collection[T]{be: be, name: name, key: key}
+	if be == nil {
 		return c, nil
 	}
-	c.path = filepath.Join(dir, name+".json")
-	b, err := os.ReadFile(c.path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return c, nil
-	}
+	docs, err := be.Load(name)
 	if err != nil {
 		return nil, err
 	}
-	if err := json.Unmarshal(b, &c.items); err != nil {
-		return nil, fmt.Errorf("%s: %w", c.path, err)
+	for _, d := range docs {
+		var v T
+		if err := json.Unmarshal(d, &v); err != nil {
+			return nil, fmt.Errorf("%s: %w", name, err)
+		}
+		c.items = append(c.items, v)
 	}
 	return c, nil
 }
@@ -77,7 +75,7 @@ func (c *Collection[T]) Put(v T) error {
 	} else {
 		c.items = append(c.items, v)
 	}
-	return c.save()
+	return c.put(id, &v)
 }
 
 // Update changes the record with this id in place and saves. It reports
@@ -88,7 +86,7 @@ func (c *Collection[T]) Update(id string, f func(*T)) (bool, error) {
 	for i := range c.items {
 		if c.key(&c.items[i]) == id {
 			f(&c.items[i])
-			return true, c.save()
+			return true, c.put(id, &c.items[i])
 		}
 	}
 	return false, nil
@@ -103,37 +101,33 @@ func (c *Collection[T]) Delete(id string) (bool, error) {
 	if len(c.items) == n {
 		return false, nil
 	}
-	return true, c.save()
+	if c.be == nil {
+		return true, nil
+	}
+	return true, c.be.Delete(c.name, id, c.all)
 }
 
-func (c *Collection[T]) save() error {
-	if c.path == "" {
+func (c *Collection[T]) put(id string, v *T) error {
+	if c.be == nil {
 		return nil
 	}
-	b, err := json.MarshalIndent(c.items, "", "  ")
+	doc, err := json.Marshal(v)
 	if err != nil {
 		return err
 	}
-	return writeFileAtomic(c.path, b)
+	return c.be.Put(c.name, id, doc, c.all)
 }
 
-func writeFileAtomic(path string, b []byte) error {
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".tmp-*")
-	if err != nil {
-		return err
+// all is every record as JSON, for backends that rewrite the whole
+// collection (the caller holds the lock).
+func (c *Collection[T]) all() ([]json.RawMessage, error) {
+	out := make([]json.RawMessage, 0, len(c.items))
+	for i := range c.items {
+		b, err := json.Marshal(&c.items[i])
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, b)
 	}
-	if _, err := tmp.Write(b); err != nil {
-		tmp.Close()
-		os.Remove(tmp.Name())
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		os.Remove(tmp.Name())
-		return err
-	}
-	if err := os.Chmod(tmp.Name(), 0o600); err != nil {
-		os.Remove(tmp.Name())
-		return err
-	}
-	return os.Rename(tmp.Name(), path)
+	return out, nil
 }

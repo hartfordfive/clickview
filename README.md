@@ -109,9 +109,10 @@ Browser                         clickview                                   Clic
 | **Backups** | BACKUP / RESTORE history and status; start one from an editable statement | `system.backups` |
 | **Settings** | Server, query/profile and MergeTree settings, "only changed" by default | `system.server_settings`, `settings`, `merge_tree_settings` |
 | **Fleet** | Every configured cluster side by side: version, nodes, disk, queries, parts, replication, failed queries | each cluster's `system.*` tables |
-| **Dashboards, Alerts, Reports, Audit log** | Team features, free like everything else: shared Explore views and SQL dashboards, threshold alerts to Slack / email / PagerDuty / Alertmanager / webhooks, scheduled CSV reports, and a searchable audit log. See [docs/TEAM.md](docs/TEAM.md) | your SQL, files under `pro.data_dir` |
+| **Dashboards, Alerts, Reports, Audit log** | Team features, free like everything else: shared Explore views and SQL dashboards, threshold alerts to Slack / email / PagerDuty / Alertmanager / webhooks, scheduled CSV reports, and a searchable audit log. See [docs/TEAM.md](docs/TEAM.md) | your SQL, the `storage:` backend |
 
-**Settings** (top right) shows what clickview remembers in this browser (localStorage): filters, checkboxes,
+**Settings** (top right) shows what clickview remembers for you, saved on the server in the `storage:` backend
+(files, SQLite or PostgreSQL) so it follows you to any browser: filters, checkboxes,
 time ranges, row limits and refresh intervals of every page, SQL console tabs and history, Explore dynamic fields
 and columns. **Export** saves them to a JSON file and **Import** restores it (merge or replace; every entry is
 validated and unknown ones are skipped). No credentials are ever stored or exported: ClickHouse passwords live in

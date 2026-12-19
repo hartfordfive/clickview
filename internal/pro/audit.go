@@ -1,14 +1,13 @@
 package pro
 
 import (
-	"bufio"
 	"encoding/json"
-	"os"
-	"path/filepath"
-	"slices"
+	"fmt"
 	"strings"
 	"sync"
 	"time"
+
+	"clickview/internal/store"
 )
 
 // Event is one line of the audit log.
@@ -29,22 +28,20 @@ type Event struct {
 	Message string `json:"message,omitempty"`
 }
 
-// Audit writes events to <dir>/audit/audit-YYYY-MM-DD.jsonl (UTC days)
-// and deletes days older than the retention.
+// Audit writes events to the storage backend and deletes those older
+// than the retention, once a day.
 type Audit struct {
-	dir       string
+	be        store.Backend
 	retention int
 	mu        sync.Mutex
-	day       string
-	f         *os.File
+	pruned    string // UTC day of the last prune
 }
 
-func OpenAudit(dataDir string, retentionDays int) (*Audit, error) {
-	dir := filepath.Join(dataDir, "audit")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, err
+func OpenAudit(be store.Backend, retentionDays int) (*Audit, error) {
+	if be == nil {
+		return nil, fmt.Errorf("audit log: no storage")
 	}
-	return &Audit{dir: dir, retention: retentionDays}, nil
+	return &Audit{be: be, retention: retentionDays}, nil
 }
 
 // Record appends one event. Errors are returned for the caller to log;
@@ -58,45 +55,18 @@ func (a *Audit) Record(e Event) error {
 	if err != nil {
 		return err
 	}
+	if err := a.be.AppendEvent(e.Time, line); err != nil {
+		return err
+	}
 	a.mu.Lock()
-	defer a.mu.Unlock()
 	day := e.Time.Format("2006-01-02")
-	if a.f == nil || day != a.day {
-		if a.f != nil {
-			a.f.Close()
-		}
-		f, err := os.OpenFile(filepath.Join(a.dir, "audit-"+day+".jsonl"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
-		if err != nil {
-			a.f = nil
-			return err
-		}
-		a.f, a.day = f, day
-		a.prune(e.Time)
+	prune := day != a.pruned
+	a.pruned = day
+	a.mu.Unlock()
+	if prune {
+		return a.be.PruneEvents(e.Time.AddDate(0, 0, -a.retention).Truncate(24 * time.Hour))
 	}
-	_, err = a.f.Write(append(line, '\n'))
-	return err
-}
-
-// prune deletes day files past the retention (called once a day).
-func (a *Audit) prune(now time.Time) {
-	cut := now.AddDate(0, 0, -a.retention).Format("2006-01-02")
-	for _, d := range a.days() {
-		if d < cut {
-			os.Remove(filepath.Join(a.dir, "audit-"+d+".jsonl"))
-		}
-	}
-}
-
-// days lists the days that have a file, newest first.
-func (a *Audit) days() []string {
-	m, _ := filepath.Glob(filepath.Join(a.dir, "audit-*.jsonl"))
-	var out []string
-	for _, p := range m {
-		out = append(out, strings.TrimSuffix(strings.TrimPrefix(filepath.Base(p), "audit-"), ".jsonl"))
-	}
-	slices.Sort(out)
-	slices.Reverse(out)
-	return out
+	return nil
 }
 
 // Filter narrows a search of the log. Empty fields match everything.
@@ -133,47 +103,14 @@ func (a *Audit) Search(f Filter) ([]Event, error) {
 		f.Limit = 500
 	}
 	f.Limit = min(f.Limit, 10000)
-	a.mu.Lock()
-	days := a.days()
-	a.mu.Unlock()
 	out := []Event{}
-	for _, d := range days {
-		if !f.From.IsZero() && d < f.From.UTC().Format("2006-01-02") {
-			break
-		}
-		if !f.To.IsZero() && d > f.To.UTC().Format("2006-01-02") {
-			continue
-		}
-		evs, err := readDay(filepath.Join(a.dir, "audit-"+d+".jsonl"))
-		if err != nil {
-			return out, err
-		}
-		for i := len(evs) - 1; i >= 0; i-- {
-			if f.match(&evs[i]) {
-				out = append(out, evs[i])
-				if len(out) >= f.Limit {
-					return out, nil
-				}
-			}
-		}
-	}
-	return out, nil
-}
-
-func readDay(path string) ([]Event, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	var out []Event
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 64<<10), 4<<20)
-	for sc.Scan() {
+	err := a.be.Events(f.From, f.To, func(doc json.RawMessage) bool {
 		var e Event
-		if json.Unmarshal(sc.Bytes(), &e) == nil {
-			out = append(out, e)
+		if json.Unmarshal(doc, &e) != nil || !f.match(&e) {
+			return true
 		}
-	}
-	return out, sc.Err()
+		out = append(out, e)
+		return len(out) < f.Limit
+	})
+	return out, err
 }

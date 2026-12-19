@@ -53,6 +53,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/clusters/{cluster}/queries/kill", s.handleKillQuery)
 	mux.HandleFunc("POST /api/clusters/{cluster}/mutations/kill", s.handleKillMutation)
 	s.proRoutes(mux)
+	s.prefsRoutes(mux)
 
 	fileServer := http.FileServerFS(s.static)
 	mux.Handle("GET /static/", http.StripPrefix("/static/", fileServer))

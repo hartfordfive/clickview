@@ -60,13 +60,33 @@ metrics:
   # system.metrics / events / asynchronous_metrics are NOT repeated: enable
   # ClickHouse's own <prometheus> endpoint for those (see README).
 
+# ---- Storage ------------------------------------------------------------
+# Where clickview keeps what it saves: alerts and their state, saved views,
+# dashboards, report schedules, each user's preferences (page choices, SQL
+# console tabs and history, Explore's dynamic fields…) and the audit log.
+# Default: JSON files in ./clickview-data. Pick one:
+#
+# storage:
+#   type: file                         # default
+#   dir: ./clickview-data
+#
+# storage:
+#   type: sqlite                       # one database file, no server needed
+#   path: ./clickview-data/clickview.db  # default <dir>/clickview.db
+#
+# storage:
+#   type: postgres                     # tables clickview_records and clickview_audit are created on start
+#   dsn: postgres://clickview:${CLICKVIEW_PG_PASSWORD}@db.example.com:5432/clickview?sslmode=require
+#   # dsn_file: /run/secrets/clickview-pg-dsn   # or read the whole DSN from a file
+#
+# Only one clickview may use a given store: each loads it at startup.
+
 # ---- Team features (optional settings) ---------------------------------
 # Alerts, saved views and dashboards, the audit log, scheduled reports and
-# the Fleet page are free and always on. This block only says where their
-# data is kept and where alerts and reports are sent. See docs/TEAM.md.
+# the Fleet page are free and always on. This block only says where alerts
+# and reports are sent (their data goes to storage: above). See docs/TEAM.md.
 #
 # pro:
-#   data_dir: ./clickview-data         # alerts, views, reports, audit log (JSON files)
 #   public_url: https://clickview.example.com   # links in alerts and reports
 #   audit:
 #     retention_days: 90

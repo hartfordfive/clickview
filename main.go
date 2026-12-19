@@ -21,6 +21,7 @@ import (
 	"clickview/internal/metrics"
 	"clickview/internal/pro"
 	"clickview/internal/server"
+	"clickview/internal/store"
 	"clickview/internal/topology"
 	"clickview/web"
 )
@@ -110,9 +111,16 @@ func run(args []string) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	// Team features (alerts, reports, shared views, audit log): their data
-	// lives under pro.data_dir.
-	proFeatures, err := pro.New(&cfg.Pro, clients)
+	// Everything clickview saves (alerts, reports, views, dashboards,
+	// preferences, audit log) goes to the storage: backend.
+	st, err := store.Open(cfg.Storage)
+	if err != nil {
+		slog.Error("storage", "type", cfg.Storage.Type, "err", err)
+		return 1
+	}
+	defer st.Close()
+	slog.Info("storage", "type", st.Kind(), "where", storageWhere(cfg.Storage))
+	proFeatures, err := pro.New(&cfg.Pro, clients, st)
 	if err != nil {
 		slog.Error("pro", "err", err)
 		return 1
@@ -173,4 +181,16 @@ func run(args []string) int {
 		return 1
 	}
 	return 0
+}
+
+// storageWhere names where the data goes, for the startup log line (never
+// the Postgres DSN, which may hold a password).
+func storageWhere(s config.StorageConfig) string {
+	switch s.Type {
+	case config.StorageSQLite:
+		return s.Path
+	case config.StoragePostgres:
+		return "postgres (dsn from config)"
+	}
+	return s.Dir
 }

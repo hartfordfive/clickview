@@ -2,6 +2,7 @@ package config
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -119,5 +120,40 @@ func TestAlertmanagerPeers(t *testing.T) {
 	}
 	if _, err := check(Channel{Name: "am", Type: ChannelAlertmanager, URLs: []string{"am-1:9093"}}); err == nil {
 		t.Fatal("peer without http:// accepted")
+	}
+}
+
+func TestStorage(t *testing.T) {
+	c, err := Parse([]byte(base))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Storage.Type != StorageFile || c.Storage.Dir != "./clickview-data" || c.Pro.DataDir != c.Storage.Dir {
+		t.Fatalf("default: %+v", c.Storage)
+	}
+	c, _ = Parse([]byte("pro:\n  data_dir: /var/lib/cv\n" + base))
+	if c.Storage.Dir != "/var/lib/cv" {
+		t.Fatalf("pro.data_dir is the old name of storage.dir: %+v", c.Storage)
+	}
+	c, _ = Parse([]byte("storage:\n  type: sqlite\n  dir: /data\n" + base))
+	if c.Storage.Path != "/data/clickview.db" {
+		t.Fatalf("sqlite path: %+v", c.Storage)
+	}
+	dsn := filepath.Join(t.TempDir(), "dsn")
+	os.WriteFile(dsn, []byte("postgres://cv:pw@db/cv\n"), 0o600)
+	c, err = Parse([]byte("storage:\n  type: postgres\n  dsn_file: " + dsn + "\n" + base))
+	if err != nil || c.Storage.DSN != "postgres://cv:pw@db/cv" {
+		t.Fatalf("dsn_file: %v %+v", err, c.Storage)
+	}
+	for _, bad := range []string{
+		"storage:\n  type: mysql\n",
+		"storage:\n  type: postgres\n",
+		"storage:\n  dsn: postgres://x\n",
+		"storage:\n  type: sqlite\n  dsn: postgres://x\n",
+		"storage:\n  dir: /a\npro:\n  data_dir: /b\n",
+	} {
+		if _, err := Parse([]byte(bad + base)); err == nil {
+			t.Errorf("accepted:\n%s", bad)
+		}
 	}
 }

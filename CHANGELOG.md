@@ -36,18 +36,26 @@ no license key.
   time zone, with "Run now" and last-run status.
 - **Audit log page** (admins): every write statement, refused statement,
   query or mutation kill, failed login, and change to alerts, views,
-  dashboards and reports, with filters and CSV export. Kept as one JSON-lines
-  file per day under `pro.data_dir/audit/`, deleted after
+  dashboards and reports, with filters and CSV export. Kept in the storage
+  backend (one JSON-lines file per day with `type: file`), deleted after
   `pro.audit.retention_days` (default 90). `pro.audit.log_reads: true` also
   records SELECTs from the SQL console.
 - **Fleet page**: every configured cluster side by side (version, uptime,
   nodes, worst disk, running queries, parts per partition, replication,
   failed queries in the last hour), with problems highlighted. No limit on
   the number of clusters.
-- New `pro:` config block: `data_dir` (default `./clickview-data`, where
-  alerts, views, dashboards, reports and the audit log are saved as JSON
-  files), `public_url` for links in alerts and reports, `audit`, `smtp` and
-  `channels`. See `docs/TEAM.md` and `config.example.yaml`.
+- **Storage backends**: a new `storage:` config block says where clickview
+  keeps alerts, views, dashboards, reports, preferences and the audit log:
+  `type: file` (default, JSON files in `dir`, `./clickview-data`), `sqlite`
+  (one database file, `path`) or `postgres` (`dsn` or `dsn_file`; tables are
+  created on start). `pro.data_dir` is still read as the old name of
+  `storage.dir`.
+- **Preferences saved on the server**: page choices, SQL console tabs and
+  history, and Explore's dynamic fields and columns are saved per user in the
+  storage backend, so they follow the user to any browser. What a browser
+  already has is uploaded the first time. New API: `GET` and `PATCH /api/prefs`.
+- New `pro:` config block: `public_url` for links in alerts and reports,
+  `audit`, `smtp` and `channels`. See `docs/TEAM.md` and `config.example.yaml`.
 - `docs/TEAM.md` documents the team features, their config and API.
 - Product site: a "Team features" section with screenshots.
 

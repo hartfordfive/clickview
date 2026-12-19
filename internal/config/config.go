@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -46,12 +47,38 @@ type Config struct {
 	// Pro configures the team features (alerts, shared views, audit log,
 	// reports). They are free; the block keeps its historical name.
 	Pro ProConfig `yaml:"pro"`
+	// Storage says where clickview keeps what it saves: alerts, views,
+	// dashboards, reports, each user's preferences and the audit log.
+	Storage StorageConfig `yaml:"storage"`
+}
+
+// Storage backends.
+const (
+	StorageFile     = "file"
+	StorageSQLite   = "sqlite"
+	StoragePostgres = "postgres"
+)
+
+// StorageConfig is the storage: block.
+type StorageConfig struct {
+	// Type is file (default), sqlite or postgres.
+	Type string `yaml:"type,omitempty"`
+	// Dir is the directory of the file backend, and where the SQLite file
+	// goes when path is not set. Default ./clickview-data.
+	Dir string `yaml:"dir,omitempty"`
+	// Path is the SQLite database file. Default <dir>/clickview.db.
+	Path string `yaml:"path,omitempty"`
+	// DSN is the PostgreSQL connection string, e.g.
+	// postgres://clickview:secret@db:5432/clickview?sslmode=require
+	DSN string `yaml:"dsn,omitempty"`
+	// DSNFile reads the DSN from a file instead (it holds a password).
+	DSNFile string `yaml:"dsn_file,omitempty"`
 }
 
 // ProConfig is the pro: block (team features, all free).
 type ProConfig struct {
-	// DataDir holds what the Pro features save: alert rules, shared views
-	// and dashboards, report schedules, and the audit log. Default ./clickview-data.
+	// DataDir is the old name of storage.dir, still read when storage.dir
+	// is not set. After loading it always equals storage.dir.
 	DataDir string `yaml:"data_dir,omitempty"`
 	// PublicURL is how people reach this clickview, for links in alerts and
 	// reports (e.g. https://clickview.example.com). Optional.
@@ -307,6 +334,9 @@ func Parse(raw []byte) (*Config, error) {
 	if err := c.Pro.check(); err != nil {
 		return nil, err
 	}
+	if err := c.Storage.check(&c.Pro); err != nil {
+		return nil, err
+	}
 	if c.Queries.RefreshInterval.Duration == 0 {
 		c.Queries.RefreshInterval.Duration = 5 * time.Second
 	}
@@ -478,11 +508,50 @@ func (c *Config) Cluster(name string) (*Cluster, bool) {
 	return nil, false
 }
 
+// check fills in storage: defaults. pro.data_dir is the old name of dir.
+func (s *StorageConfig) check(p *ProConfig) error {
+	if s.Dir == "" {
+		s.Dir = p.DataDir
+	} else if p.DataDir != "" && p.DataDir != s.Dir {
+		return fmt.Errorf("config: storage.dir and pro.data_dir (its old name) are both set: keep storage.dir")
+	}
+	if s.Dir == "" {
+		s.Dir = "./clickview-data"
+	}
+	p.DataDir = s.Dir
+	if err := readSecret(&s.DSN, s.DSNFile, "storage.dsn_file"); err != nil {
+		return err
+	}
+	switch s.Type {
+	case "":
+		s.Type = StorageFile
+		fallthrough
+	case StorageFile:
+		if s.Path != "" || s.DSN != "" {
+			return fmt.Errorf("config: storage.path and storage.dsn are for sqlite and postgres, not type file")
+		}
+	case StorageSQLite:
+		if s.DSN != "" {
+			return fmt.Errorf("config: storage.dsn is for postgres, not sqlite")
+		}
+		if s.Path == "" {
+			s.Path = filepath.Join(s.Dir, "clickview.db")
+		}
+	case StoragePostgres:
+		if s.DSN == "" {
+			return fmt.Errorf("config: storage type postgres needs dsn or dsn_file")
+		}
+		if s.Path != "" {
+			return fmt.Errorf("config: storage.path is for sqlite, not postgres")
+		}
+	default:
+		return fmt.Errorf("config: storage.type must be file, sqlite or postgres, not %q", s.Type)
+	}
+	return nil
+}
+
 // check fills in pro: defaults and validates channels.
 func (p *ProConfig) check() error {
-	if p.DataDir == "" {
-		p.DataDir = "./clickview-data"
-	}
 	p.PublicURL = strings.TrimRight(p.PublicURL, "/")
 	if p.Audit.RetentionDays <= 0 {
 		p.Audit.RetentionDays = 90

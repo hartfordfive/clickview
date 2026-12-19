@@ -14,8 +14,10 @@ a team share the work of looking after ClickHouse:
 ## Configuration
 
 ```yaml
+storage:                          # where everything below is saved (see "Storage")
+  type: file                      # file (default), sqlite or postgres
+  dir: ./clickview-data
 pro:
-  data_dir: ./clickview-data      # alerts, views, dashboards, reports, audit log
   public_url: https://clickview.example.com
   audit:
     retention_days: 90
@@ -41,8 +43,35 @@ silences, inhibition and routing all apply. A resolved alert is sent with
 `endsAt` = now.
 
 Channels live in the config file, not the UI, because they hold secrets.
-Everything else is stored as JSON files under `data_dir` (written atomically,
-mode 0600). Back that folder up.
+Everything else is saved in the storage backend described below.
+
+## Storage
+
+Alerts and their state, saved views, dashboards, report schedules, each
+user's preferences and the audit log are saved in one backend, picked by the
+`storage:` block:
+
+| `type`     | Where | Settings |
+|------------|-------|----------|
+| `file` (default) | JSON files (written atomically, mode 0600) and one JSON-lines audit file per day in `dir` | `dir`, default `./clickview-data` |
+| `sqlite`   | One SQLite database file (pure Go driver, no cgo) | `path`, default `<dir>/clickview.db` |
+| `postgres` | A PostgreSQL database. clickview creates tables `clickview_records` and `clickview_audit` on start | `dsn` (e.g. `postgres://clickview:${CLICKVIEW_PG_PASSWORD}@db:5432/clickview?sslmode=require`) or `dsn_file` |
+
+`pro.data_dir`, the old name of `storage.dir`, is still read. Each clickview
+loads the store at startup and keeps it in memory, so two clickview
+processes must not share one store. Switching backends starts empty: the data
+of the old backend is not copied. Back up the folder, the SQLite file or the
+database.
+
+### Preferences
+What each user's browser remembers (page filters and choices, SQL console tabs
+and history, Explore's dynamic fields and columns, refresh intervals) is saved
+under their user name, so it follows them to any browser. The browser keeps a
+working copy in localStorage; the first time a user opens this version, what
+their browser already has is uploaded. Without `auth:`, every visitor shares
+one set of preferences (user `local`). Limits: 2,000 keys and 4 MB per user.
+API: `GET /api/prefs`, and `PATCH /api/prefs` with
+`{"set": {"clickview.<key>": "<value>" | null}, "replace": false}`.
 
 ## Features
 
@@ -64,8 +93,9 @@ a link (`#/prod/explore?view=v_…`). Dashboards are up to 30 SQL panels
 time range. Owners and admins edit; everyone sees shared ones.
 
 ### Audit log
-Every change and every risky action is one JSON line in
-`data_dir/audit/YYYY-MM-DD.jsonl`:
+Every change and every risky action is one event. With the file backend it is
+one JSON line in `<dir>/audit/audit-YYYY-MM-DD.jsonl`; with SQLite and
+PostgreSQL it is one row of `clickview_audit`:
 
 ```json
 {"time":"2026-11-29T14:02:11Z","user":"olga","role":"operator","remote":"10.0.4.7",
