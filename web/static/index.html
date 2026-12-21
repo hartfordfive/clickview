@@ -50,8 +50,9 @@
       <div class="nav-sep">Tools</div>
       <a data-page="console" href="#">SQL console</a>
       <a data-page="backups" href="#">Backups</a>
+      <a data-page="rebalance" href="#">Rebalance shards</a>
       <a data-page="settings" href="#">Settings</a>
-      <div class="nav-sep">Team</div>
+      <div class="nav-sep">Tenant</div>
       <a data-page="dashboards" href="#">Dashboards</a>
       <a data-page="alerts" href="#">Alerts</a>
       <a data-page="reports" href="#">Reports</a>
@@ -71,6 +72,6 @@
   </div>
   <div id="toasts" class="toasts"></div>
   <!-- prefsync.js loads the user's saved preferences, then the UI scripts in this order. -->
-  <script src="/static/prefsync.js" data-load="/static/team.js /static/app.js"></script>
+  <script src="/static/prefsync.js" data-load="/static/tenant.js /static/rebalance.js /static/app.js"></script>
 </body>
 </html>

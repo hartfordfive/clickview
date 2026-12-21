@@ -1,0 +1,10 @@
+<!-- Shared by both nodes: settings the Prometheus TimeSeries table and PromQL
+     queries need (experimental / preview in ClickHouse 26.11). -->
+<clickhouse>
+    <profiles>
+        <default>
+            <allow_experimental_time_series_table>1</allow_experimental_time_series_table>
+            <enable_time_series_aggregate_functions>1</enable_time_series_aggregate_functions>
+        </default>
+    </profiles>
+</clickhouse>

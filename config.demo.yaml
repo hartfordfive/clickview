@@ -11,6 +11,13 @@ clusters:
     description: Local demo (2 shards × 2 replicas)
     urls: [http://127.0.0.1:18121, http://127.0.0.1:18122]
     username: default
+    # All demo nodes are 127.0.0.1: tell the Rebalance page which HTTP port
+    # is which node (key: host_name:native port from system.clusters).
+    node_urls:
+      "127.0.0.1:19001": http://127.0.0.1:18121
+      "127.0.0.1:19002": http://127.0.0.1:18122
+      "127.0.0.1:19003": http://127.0.0.1:18123
+      "127.0.0.1:19004": http://127.0.0.1:18124
   - name: demo-readonly
     description: Same cluster, read-only viewer account
     urls: [http://127.0.0.1:18123]

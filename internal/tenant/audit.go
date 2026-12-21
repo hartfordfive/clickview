@@ -1,4 +1,4 @@
-package team
+package tenant
 
 import (
 	"encoding/json"

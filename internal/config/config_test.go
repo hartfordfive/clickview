@@ -107,7 +107,7 @@ func TestClusterURLChecks(t *testing.T) {
 
 func TestAlertmanagerPeers(t *testing.T) {
 	check := func(ch Channel) (Channel, error) {
-		p := TeamConfig{Channels: []Channel{ch}}
+		p := TenantConfig{Channels: []Channel{ch}}
 		err := p.check()
 		return p.Channels[0], err
 	}
@@ -123,17 +123,43 @@ func TestAlertmanagerPeers(t *testing.T) {
 	}
 }
 
+func TestNodeURLs(t *testing.T) {
+	c, err := Parse([]byte("clusters:\n  - name: a\n    urls: [https://lb.example.com:9443]\n    node_urls: {ch1: \"http://localhost:8124\", \"10.0.0.5:9002\": \"http://10.0.0.5:8124\"}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cl := &c.Clusters[0]
+	if got := cl.URLForNode("ch2", 9000); got != "https://ch2:9443" {
+		t.Errorf("default node url: %s", got)
+	}
+	if got := cl.URLForNode("ch1", 9000); got != "http://localhost:8124" {
+		t.Errorf("node_urls: %s", got)
+	}
+	if got := cl.URLForNode("10.0.0.5", 9002); got != "http://10.0.0.5:8124" {
+		t.Errorf("host:port key: %s", got)
+	}
+	c, _ = Parse([]byte("clusters:\n  - name: a\n    urls: [https://lb.example.com]\n    node_url: \"http://{host}.internal:8123/\"\n"))
+	if got := c.Clusters[0].URLForNode("ch3", 9000); got != "http://ch3.internal:8123" {
+		t.Errorf("node_url template: %s", got)
+	}
+	for _, bad := range []string{"node_url: \"ftp://{host}\"", "node_urls: {ch1: \"http://u:p@ch1:8123\"}"} {
+		if _, err := Parse([]byte(base + "    " + bad + "\n")); err == nil {
+			t.Errorf("%s: want an error", bad)
+		}
+	}
+}
+
 func TestStorage(t *testing.T) {
 	c, err := Parse([]byte(base))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Storage.Type != StorageFile || c.Storage.Dir != "./clickview-data" || c.Team.DataDir != c.Storage.Dir {
+	if c.Storage.Type != StorageFile || c.Storage.Dir != "./clickview-data" || c.Tenant.DataDir != c.Storage.Dir {
 		t.Fatalf("default: %+v", c.Storage)
 	}
-	c, _ = Parse([]byte("team:\n  data_dir: /var/lib/cv\n" + base))
+	c, _ = Parse([]byte("tenant:\n  data_dir: /var/lib/cv\n" + base))
 	if c.Storage.Dir != "/var/lib/cv" {
-		t.Fatalf("team.data_dir is the old name of storage.dir: %+v", c.Storage)
+		t.Fatalf("tenant.data_dir is the old name of storage.dir: %+v", c.Storage)
 	}
 	c, _ = Parse([]byte("storage:\n  type: sqlite\n  dir: /data\n" + base))
 	if c.Storage.Path != "/data/clickview.db" {
@@ -155,5 +181,44 @@ func TestStorage(t *testing.T) {
 		if _, err := Parse([]byte(bad + base)); err == nil {
 			t.Errorf("accepted:\n%s", bad)
 		}
+	}
+}
+
+func TestPprofOffByDefault(t *testing.T) {
+	c, err := Parse([]byte(base))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Server.Pprof.Enabled || c.Server.Pprof.Listen != DefaultPprofListen {
+		t.Fatalf("want pprof off on %s, got %+v", DefaultPprofListen, c.Server.Pprof)
+	}
+}
+
+func TestPprofListen(t *testing.T) {
+	c, err := Parse([]byte("server:\n  pprof:\n    enabled: true\n    listen: localhost:7070\n" + base))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !c.Server.Pprof.Enabled || c.Server.Pprof.Listen != "localhost:7070" {
+		t.Fatalf("got %+v", c.Server.Pprof)
+	}
+	if _, err := Parse([]byte("server:\n  pprof:\n    enabled: true\n    listen: 0.0.0.0:6060\n" + base)); err == nil || !strings.Contains(err.Error(), "insecure_allow_remote") {
+		t.Fatalf("want a non-loopback pprof listener refused, got %v", err)
+	}
+	if _, err := Parse([]byte("server:\n  pprof:\n    enabled: true\n    listen: 0.0.0.0:6060\n    insecure_allow_remote: true\n" + base)); err != nil {
+		t.Fatalf("insecure_allow_remote should allow it: %v", err)
+	}
+}
+
+func TestTeamIsTheOldNameOfTenant(t *testing.T) {
+	c, err := Parse([]byte("team:\n  public_url: https://cv.example.com\n" + base))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Tenant.PublicURL != "https://cv.example.com" || c.LegacyTeam != nil {
+		t.Fatalf("team: was not moved into tenant: %+v", c.Tenant)
+	}
+	if _, err := Parse([]byte("team:\n  public_url: a\ntenant:\n  public_url: b\n" + base)); err == nil || !strings.Contains(err.Error(), "keep tenant:") {
+		t.Fatalf("want an error when both are set, got %v", err)
 	}
 }

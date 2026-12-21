@@ -1,4 +1,4 @@
-package team
+package tenant
 
 import (
 	"bytes"
@@ -145,7 +145,7 @@ func (s Schedule) Describe() string {
 	return s.Every
 }
 
-func (p *Team) ValidateReport(r *Report) error {
+func (p *Tenant) ValidateReport(r *Report) error {
 	if r.Channels == nil {
 		r.Channels = []string{}
 	}
@@ -184,7 +184,7 @@ func (p *Team) ValidateReport(r *Report) error {
 	return nil
 }
 
-func (p *Team) reportLoop(ctx context.Context) {
+func (p *Tenant) reportLoop(ctx context.Context) {
 	t := time.NewTicker(30 * time.Second)
 	defer t.Stop()
 	for {
@@ -207,7 +207,7 @@ func (p *Team) reportLoop(ctx context.Context) {
 }
 
 // RunReport runs a report now, sends it and records the outcome.
-func (p *Team) RunReport(ctx context.Context, r Report) error {
+func (p *Tenant) RunReport(ctx context.Context, r Report) error {
 	rows, data, err := p.reportCSV(ctx, r)
 	if err == nil {
 		err = p.Notifier.Send(ctx, r.Channels, p.reportMessage(r, rows, data))
@@ -225,7 +225,7 @@ func (p *Team) RunReport(ctx context.Context, r Report) error {
 	return err
 }
 
-func (p *Team) reportCSV(ctx context.Context, r Report) (int, []byte, error) {
+func (p *Tenant) reportCSV(ctx context.Context, r Report) (int, []byte, error) {
 	c, err := p.Client(r.Cluster)
 	if err != nil {
 		return 0, nil, err
@@ -248,7 +248,7 @@ func (p *Team) reportCSV(ctx context.Context, r Report) (int, []byte, error) {
 	return max(n, 0), resp.Body, nil
 }
 
-func (p *Team) reportMessage(r Report, rows int, data []byte) Message {
+func (p *Tenant) reportMessage(r Report, rows int, data []byte) Message {
 	link := ""
 	if p.cfg.PublicURL != "" {
 		link = p.cfg.PublicURL + "/#/" + r.Cluster + "/reports?id=" + r.ID

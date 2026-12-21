@@ -92,7 +92,7 @@
       <a href="#features">Features</a>
       <a href="#tour">Tour</a>
       <a href="#safety">Roles &amp; safety</a>
-      <a href="#team">Team features</a>
+      <a href="#tenant">Tenant features</a>
       <a href="#install">Install</a>
     </nav>
     <div class="nav-right">
@@ -492,11 +492,11 @@
   </div>
 </section>
 
-<!-- ───────────────────────── TEAM FEATURES ───────────────────────── -->
-<section class="section alt" id="team">
+<!-- ───────────────────────── TENANT FEATURES ───────────────────────── -->
+<section class="section alt" id="tenant">
   <div class="wrap">
     <div class="section-head reveal">
-      <span class="eyebrow">Team features</span>
+      <span class="eyebrow">Tenant features</span>
       <h2>Everything is free. For one engineer or the whole team.</h2>
       <p>clickview has no paid edition and no license key. Alerts, dashboards, reports, an audit trail and a fleet view are built in, open source and on for everyone, with as many clusters as you like.</p>
     </div>
@@ -516,24 +516,24 @@
         <h3>Where alerts and reports go</h3>
         <p>Channels live in your config, because they hold secrets. Everything else is set up in the UI and saved in JSON files, SQLite or PostgreSQL.</p>
         <div class="term">
-          <div class="term-bar"><i></i><i></i><i></i><span>config.yaml</span><button class="copy" data-copy="team-yaml">copy</button></div>
-<pre id="team-yaml"><span class="c-blu">storage</span>:
+          <div class="term-bar"><i></i><i></i><i></i><span>config.yaml</span><button class="copy" data-copy="tenant-yaml">copy</button></div>
+<pre id="tenant-yaml"><span class="c-blu">storage</span>:
   <span class="c-blu">type</span>: sqlite
   <span class="c-blu">path</span>: /var/lib/clickview/clickview.db
-<span class="c-blu">team</span>:
+<span class="c-blu">tenant</span>:
   <span class="c-blu">channels</span>:
     - { <span class="c-blu">name</span>: ops-slack, <span class="c-blu">type</span>: slack, <span class="c-blu">url</span>: ${SLACK_WEBHOOK_URL} }</pre>
         </div>
       </div>
     </div>
 
-    <div class="thumbs reveal" aria-label="Team feature screenshots">
-      <button data-full="assets/screens/team-02-alerts.png"><img src="assets/screens/team-02-alerts.png" width="2880" height="1800" alt="clickview screenshot: Alerts" loading="lazy" decoding="async"><span>Alerts</span></button>
-      <button data-full="assets/screens/team-03-alert-editor.png"><img src="assets/screens/team-03-alert-editor.png" width="2880" height="1800" alt="clickview screenshot: Alert editor" loading="lazy" decoding="async"><span>Alert editor</span></button>
-      <button data-full="assets/screens/team-04-dashboard.png"><img src="assets/screens/team-04-dashboard.png" width="2880" height="1800" alt="clickview screenshot: Dashboard" loading="lazy" decoding="async"><span>Dashboard</span></button>
-      <button data-full="assets/screens/team-07-audit.png"><img src="assets/screens/team-07-audit.png" width="2880" height="1800" alt="clickview screenshot: Audit log" loading="lazy" decoding="async"><span>Audit log</span></button>
-      <button data-full="assets/screens/team-05-reports.png"><img src="assets/screens/team-05-reports.png" width="2880" height="1800" alt="clickview screenshot: Scheduled reports" loading="lazy" decoding="async"><span>Scheduled reports</span></button>
-      <button data-full="assets/screens/team-01-fleet.png"><img src="assets/screens/team-01-fleet.png" width="2880" height="1800" alt="clickview screenshot: Fleet view" loading="lazy" decoding="async"><span>Fleet view</span></button>
+    <div class="thumbs reveal" aria-label="Tenant feature screenshots">
+      <button data-full="assets/screens/tenant-02-alerts.png"><img src="assets/screens/tenant-02-alerts.png" width="2880" height="1800" alt="clickview screenshot: Alerts" loading="lazy" decoding="async"><span>Alerts</span></button>
+      <button data-full="assets/screens/tenant-03-alert-editor.png"><img src="assets/screens/tenant-03-alert-editor.png" width="2880" height="1800" alt="clickview screenshot: Alert editor" loading="lazy" decoding="async"><span>Alert editor</span></button>
+      <button data-full="assets/screens/tenant-04-dashboard.png"><img src="assets/screens/tenant-04-dashboard.png" width="2880" height="1800" alt="clickview screenshot: Dashboard" loading="lazy" decoding="async"><span>Dashboard</span></button>
+      <button data-full="assets/screens/tenant-07-audit.png"><img src="assets/screens/tenant-07-audit.png" width="2880" height="1800" alt="clickview screenshot: Audit log" loading="lazy" decoding="async"><span>Audit log</span></button>
+      <button data-full="assets/screens/tenant-05-reports.png"><img src="assets/screens/tenant-05-reports.png" width="2880" height="1800" alt="clickview screenshot: Scheduled reports" loading="lazy" decoding="async"><span>Scheduled reports</span></button>
+      <button data-full="assets/screens/tenant-01-fleet.png"><img src="assets/screens/tenant-01-fleet.png" width="2880" height="1800" alt="clickview screenshot: Fleet view" loading="lazy" decoding="async"><span>Fleet view</span></button>
     </div>
   </div>
 </section>

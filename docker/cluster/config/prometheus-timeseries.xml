@@ -1,0 +1,51 @@
+<!-- Shared by both nodes: Prometheus remote write/read into the ClickStack
+     TimeSeries table, and the Prometheus query API used by HyperDX PromQL.
+
+     :9363/metrics  this node's own metrics (unchanged from cluster.xml)
+     :9363/write    remote write -> clickstack.metrics_ts
+     :9363/read     remote read  <- clickstack.metrics_ts
+     :8123/prometheus/api/v1/...  PromQL; database/table come from the request
+
+     clickstack.metrics_ts only exists on ch1 (PromQL can't read a sharded
+     TimeSeries table), so /write and /read are only used there. -->
+<clickhouse>
+    <prometheus>
+        <handlers>
+            <metrics_handler>
+                <url>/metrics</url>
+                <handler>
+                    <type>expose_metrics</type>
+                    <metrics>true</metrics>
+                    <events>true</events>
+                    <asynchronous_metrics>true</asynchronous_metrics>
+                </handler>
+            </metrics_handler>
+            <remote_write_handler>
+                <url>/write</url>
+                <handler>
+                    <type>remote_write</type>
+                    <database>clickstack</database>
+                    <table>metrics_ts</table>
+                </handler>
+            </remote_write_handler>
+            <remote_read_handler>
+                <url>/read</url>
+                <handler>
+                    <type>remote_read</type>
+                    <database>clickstack</database>
+                    <table>metrics_ts</table>
+                </handler>
+            </remote_read_handler>
+        </handlers>
+    </prometheus>
+
+    <http_handlers>
+        <rule>
+            <url_prefix>/prometheus/api/v1</url_prefix>
+            <handler>
+                <type>prometheus_api_v1</type>
+            </handler>
+        </rule>
+        <defaults/>
+    </http_handlers>
+</clickhouse>

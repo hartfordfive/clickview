@@ -1,7 +1,7 @@
-# clickview team features
+# clickview tenant features
 
-These features are free and on for everyone, with no license key. They help
-a team share the work of looking after ClickHouse:
+These features are free and on for everyone. They help a team share the
+work of looking after ClickHouse:
 
 | Feature         | Where                                                                   |
 |-----------------|-------------------------------------------------------------------------|
@@ -17,7 +17,7 @@ a team share the work of looking after ClickHouse:
 storage:                          # where everything below is saved (see "Storage")
   type: file                      # file (default), sqlite or postgres
   dir: ./clickview-data
-team:
+tenant:
   public_url: https://clickview.example.com
   audit:
     retention_days: 90
@@ -57,7 +57,7 @@ user's preferences and the audit log are saved in one backend, picked by the
 | `sqlite`   | One SQLite database file (pure Go driver, no cgo) | `path`, default `<dir>/clickview.db` |
 | `postgres` | A PostgreSQL database. clickview creates tables `clickview_records` and `clickview_audit` on start | `dsn` (e.g. `postgres://clickview:${CLICKVIEW_PG_PASSWORD}@db:5432/clickview?sslmode=require`) or `dsn_file` |
 
-`team.data_dir`, the old name of `storage.dir`, is still read. Each clickview
+`tenant.data_dir`, the old name of `storage.dir`, is still read. Each clickview
 loads the store at startup and keeps it in memory, so two clickview
 processes must not share one store. Switching backends starts empty: the data
 of the old backend is not copied. Back up the folder, the SQLite file or the
@@ -134,5 +134,5 @@ queries in the last hour. Problems are coloured. Click a row to open that cluste
 
 ## Where the code is
 
-`internal/team/` (the package name is historical), `internal/server/team.go`
-and `web/static/team.js`. The config block is still called `team:`.
+`internal/tenant/`, `internal/server/tenant.go` and `web/static/tenant.js`.
+The config block is `tenant:`; the old name `team:` is still read.

@@ -2569,7 +2569,7 @@ const RF_TEMPLATES = {
   custom: { label: "Custom expression", param: "", def: "", build: () => "" },
 };
 
-const exploreUI = persisted("explore", { range: "24h", where: "", limit: 100 });
+const exploreUI = persisted("explore", { range: "24h", where: "", limit: 100, histExact: false });
 const EX_RANGES = { "15m": "15 MINUTE", "1h": "1 HOUR", "24h": "24 HOUR", "7d": "7 DAY", "30d": "30 DAY", all: "" };
 
 async function renderExplore(el, query) {
@@ -2587,18 +2587,21 @@ async function renderExplore(el, query) {
       <input type="search" id="ex-where" value="${esc(ui.where)}" placeholder="WHERE …  e.g. SeverityText = 'ERROR' AND latency_ms > 200 (dynamic fields allowed)" style="flex:1;min-width:320px;font-family:var(--mono)">
       <label class="check" title="Rows to show (up to 5,000)">rows <select id="ex-limit">${[50, 100, 250, 500, 1000, 2000, 5000].map((n) => `<option ${n === ui.limit ? "selected" : ""}>${n}</option>`).join("")}</select></label>
       <button class="primary" id="ex-go">Search</button>
-      <span id="ex-team" style="display:contents"></span>
+      <span id="ex-tenant" style="display:contents"></span>
     </div>
     <div class="explore">
       <div class="panel ex-fields"><div class="ex-fields-head"><h2 style="margin:0">Fields</h2><button class="sm primary" id="ex-add">+ Dynamic field</button></div><div id="ex-fields"></div></div>
       <div style="min-width:0">
-        <div class="panel" id="ex-hist-panel" style="padding:10px 14px"><div class="muted small" id="ex-meta"></div><div class="spark" id="ex-hist" style="height:56px"></div><div class="muted small" id="ex-hist-axis" style="display:flex;justify-content:space-between"></div></div>
+        <div class="panel" id="ex-hist-panel" style="padding:10px 14px"><div class="muted small" id="ex-meta"></div>
+          <div class="ex-hist"><div class="ex-hist-y" id="ex-hist-y"></div>
+            <div class="ex-hist-plot" id="ex-hist-plot"><div class="ex-hist-grid" id="ex-hist-grid"></div><div class="spark" id="ex-hist"></div><div class="ex-hist-tip" id="ex-hist-tip" hidden></div></div></div>
+          <div class="muted small ex-hist-axis" id="ex-hist-axis"></div></div>
         <div id="ex-results"></div>
         <details class="small" style="margin-top:8px"><summary class="muted">Generated SQL</summary><div class="panel" id="ex-sql"></div></details>
       </div>
     </div>`;
 
-  let db = "", t = "", cols = [], timeCol = null, rf = [], shown = new Set();
+  let db = "", t = "", cols = [], timeCol = null, rf = [], shown = new Set(), histMeta = null;
   const isTime = (ty) => /^(Nullable\()?(DateTime|DateTime64|Date|Date32)\b/.test(ty);
   const timeCond = () => (timeCol && EX_RANGES[ui.range] ? `${ident(timeCol)} >= now() - INTERVAL ${EX_RANGES[ui.range]}` : "");
   const whereSQL = (extra = "") => [timeCond(), ui.where ? `(${ui.where})` : "", extra].filter(Boolean).join(" AND ") || "1";
@@ -2653,8 +2656,9 @@ async function renderExplore(el, query) {
     if (!db || !t) return;
     localStorage.setItem(`clickview.explore.${state.cluster.name}`, v);
     history.replaceState(null, "", `#/${encodeURIComponent(state.cluster.name)}/explore?table=${encodeURIComponent(v)}`);
-    cols = await sql(`SELECT name, type, is_in_sorting_key AS sk FROM system.columns WHERE database = ${lit(db)} AND table = ${lit(t)} ORDER BY position`);
+    cols = await sql(`SELECT name, type, is_in_sorting_key AS sk, is_in_primary_key AS pk FROM system.columns WHERE database = ${lit(db)} AND table = ${lit(t)} ORDER BY position`);
     if (!cols.length) { $("#ex-results").innerHTML = `<div class="err-box">No table ${esc(v)} on the connected node.</div>`; return; }
+    await loadHistMeta();
     rf = loadRF(db, t);
     // The WHERE box is remembered per table: it often uses that table's dynamic fields.
     $("#ex-where").value = prefs.get(`explore.where:${state.cluster.name}.${db}.${t}`, "");
@@ -2716,23 +2720,113 @@ async function renderExplore(el, query) {
     }
   };
 
+  // ---- histogram
   // Rows over time for the current filter (dynamic fields allowed in it).
   // A subquery defines the dynamic fields so the WHERE box can use them.
-  const histFrom = () => `(SELECT ${[rf.some((f) => f.name === timeCol) ? "" : ident(timeCol), ...rfSelect()].filter(Boolean).join(", ")} FROM ${fq(db, t)} WHERE ${whereSQL()})`;
-  const histQuery = (from, step) => `SELECT toUInt32(toStartOfInterval(toDateTime(${ident(timeCol)}), INTERVAL ${step} SECOND)) AS b, count() AS c FROM ${from} GROUP BY b ORDER BY b`;
+  // With sample, it reads a sample of the table (SAMPLE n needs a sampling
+  // key) and carries each row's _sample_factor so the counts can be scaled up.
+  const SAMPLE_ROWS = 2000000;
+  const histFrom = (sample = false) => `(SELECT ${[rf.some((f) => f.name === timeCol) ? "" : ident(timeCol), sample ? "_sample_factor AS _sf" : "", ...rfSelect()].filter(Boolean).join(", ")} FROM ${fq(db, t)}${sample ? ` SAMPLE ${SAMPLE_ROWS}` : ""} WHERE ${whereSQL()})`;
+  const histQuery = (from, step, sample = false) => `SELECT toUInt32(toStartOfInterval(toDateTime(${ident(timeCol)}), INTERVAL ${step} SECOND)) AS b, ${sample ? "sum(_sf) AS c, max(_sf) AS f" : "count() AS c"} FROM ${from} GROUP BY b ORDER BY b`;
+  const histSpanQuery = (from) => `SELECT toUInt32(min(toDateTime(${ident(timeCol)}))) AS a, toUInt32(max(toDateTime(${ident(timeCol)}))) AS z FROM ${from}`;
   const HIST_STEPS = { "15m": 30, "1h": 60, "24h": 1800, "7d": 3 * 3600, "30d": 12 * 3600 };
-  const histogram = async () => {
-    const from = histFrom();
-    const span = EX_RANGES[ui.range] ? ui.range : "all";
-    let step = HIST_STEPS[span], first = null, last = null;
-    if (span === "all") {
-      // All time: about 200 bars between the oldest and newest row, in whole minutes/hours/days.
-      const [mm] = await sql(`SELECT toUInt32(min(toDateTime(${ident(timeCol)}))) AS a, toUInt32(max(toDateTime(${ident(timeCol)}))) AS z FROM ${from}`);
-      first = mm?.a; last = mm?.z;
-      const raw = Math.max(60, Math.ceil(((last || 0) - (first || 0)) / 200));
-      step = [60, 300, 900, 1800, 3600, 3 * 3600, 6 * 3600, 12 * 3600, 86400, 7 * 86400, 30 * 86400].find((x) => x >= raw) || 30 * 86400;
+  // All time: about 200 bars between the oldest and newest row, in whole minutes/hours/days.
+  const spanStep = (first, last) => {
+    const raw = Math.max(60, Math.ceil(((last || 0) - (first || 0)) / 200));
+    return [60, 300, 900, 1800, 3600, 3 * 3600, 6 * 3600, 12 * 3600, 86400, 7 * 86400, 30 * 86400].find((x) => x >= raw) || 30 * 86400;
+  };
+  // Start of the time range in epoch seconds, as SQL (0 for all time).
+  const histLo = (span) => (span === "all" ? "0" : `toInt64(toUInt32(now() - INTERVAL ${EX_RANGES[span]}))`);
+  // Under this many rows an exact count is quick, and an estimate made from
+  // a few granules would be coarse: count exactly instead.
+  const HIST_EXACT_UNDER = 2000000;
+
+  // Estimates. A MergeTree table (or a Distributed table over one) whose
+  // primary key holds the time field can be counted from its primary index:
+  // mergeTreeIndex() lists every granule (about 8,192 rows) with its row count
+  // and the key values of its first row, without reading any column data.
+  // Each granule's rows are spread evenly between its first time and the
+  // next granule's, so the cost depends on the number of granules, not on
+  // the time range. A table with a sampling key can be sampled instead,
+  // which also works with a WHERE filter.
+  const loadHistMeta = async () => {
+    histMeta = { granules: null, sample: false };
+    const [tm] = await sqlSafe(`SELECT engine, engine_full, sampling_key FROM system.tables WHERE database = ${lit(db)} AND name = ${lit(t)}`);
+    if (!tm) return;
+    if (/MergeTree$/.test(tm.engine)) {
+      histMeta.granules = { db, table: t, cluster: null, pk: new Set(cols.filter((c) => Number(c.pk)).map((c) => c.name)) };
+      histMeta.sample = !!tm.sampling_key;
+    } else if (tm.engine === "Distributed") {
+      // Distributed('cluster', 'db', 'local_table'[, sharding_key]): read each shard's index.
+      const m = /^Distributed\(\s*'?([^',\s]+)'?\s*,\s*'?([^',\s]+)'?\s*,\s*'?([^',)\s]+)'?/.exec(tm.engine_full || "");
+      if (!m) return;
+      const [, cl, ldb, lt] = m;
+      const pk = await sqlSafe(`SELECT DISTINCT name FROM cluster(${lit(cl)}, system.columns) WHERE database = ${lit(ldb)} AND table = ${lit(lt)} AND is_in_primary_key`);
+      if (pk.length) histMeta.granules = { db: ldb, table: lt, cluster: cl, pk: new Set(pk.map((x) => x.name)) };
     }
-    return { step, rows: await sql(histQuery(from, step)), span, first, last };
+  };
+  const granulesOK = () => !ui.histExact && !ui.where && !!histMeta?.granules && !histMeta.noGranules &&
+    histMeta.granules.pk.has(timeCol) && !rf.some((f) => f.name === timeCol);
+  const sampleOK = () => !ui.histExact && !!histMeta?.sample && !histMeta.noSample && !rf.some((f) => f.name === timeCol);
+  // One row per granule: r rows, starting at t0, the next granule of the same
+  // part starting at t1 (the last "final" mark holds the part's last row).
+  // On a Distributed table the window runs on each shard, inside view().
+  const granuleSrc = () => {
+    const g = histMeta.granules, tc = ident(timeCol);
+    const inner = `SELECT rows_in_granule AS r, toInt64(toUInt32(toDateTime(${tc}))) AS t0,
+      toInt64(toUInt32(toDateTime(leadInFrame(${tc}) OVER (PARTITION BY part_name ORDER BY mark_number ROWS BETWEEN CURRENT ROW AND 1 FOLLOWING)))) AS t1
+    FROM mergeTreeIndex(${lit(g.db)}, ${lit(g.table)})`;
+    return g.cluster ? `cluster(${lit(g.cluster)}, view(${inner}))` : `(${inner})`;
+  };
+  const granuleSpanQuery = () => `SELECT min(t0) AS a, max(t0) AS z FROM ${granuleSrc()}`;
+  // A granule whose next start is earlier (the time field is not the first
+  // key column and the granule crosses into the next key value) or very far
+  // away is counted at its own start time.
+  const granuleQuery = (step, lo) => `SELECT toUInt32(b) AS b, round(sum(w)) AS c FROM (
+  SELECT greatest(t0, ${lo}) AS s, arrayJoin(range(intDiv(s, ${step}) * ${step}, te + 1, ${step})) AS b,
+    if(te = t0, toFloat64(r), r * greatest(0, least(te, b + ${step}) - greatest(s, b)) / (te - t0)) AS w
+  FROM (SELECT r, t0, if(t1 >= t0 AND t1 - t0 <= ${typeof step === "number" ? 400 * step : `400 * ${step}`}, t1, t0) AS te FROM ${granuleSrc()} WHERE r > 0)
+  WHERE te >= ${lo} AND (te > t0 OR t0 >= ${lo})
+)
+GROUP BY b ORDER BY b`;
+
+  // histogram returns the buckets and how they were counted: "granules"
+  // (estimated from the primary index), "sample" (estimated from a sample)
+  // or "exact".
+  const histogram = async () => {
+    const span = EX_RANGES[ui.range] ? ui.range : "all";
+    if (granulesOK()) {
+      try {
+        let step = HIST_STEPS[span], first = null, last = null;
+        if (span === "all") {
+          const [mm] = await sql(granuleSpanQuery());
+          first = Number(mm?.a) || 0; last = Number(mm?.z) || 0;
+          step = spanStep(first, last);
+        }
+        const rows = await sql(granuleQuery(step, histLo(span)));
+        const total = rows.reduce((n, r) => n + Number(r.c), 0);
+        if (total >= HIST_EXACT_UNDER) return { step, rows, span, first, last, how: "granules" };
+      } catch (_) {
+        // mergeTreeIndex() is missing (ClickHouse before 24.4) or not allowed: count exactly.
+        histMeta.noGranules = true;
+      }
+    }
+    const exact = async (sample) => {
+      const from = histFrom(sample);
+      let step = HIST_STEPS[span], first = null, last = null;
+      if (span === "all") {
+        const [mm] = await sql(histSpanQuery(from));
+        first = mm?.a; last = mm?.z;
+        step = spanStep(first, last);
+      }
+      const rows = await sql(histQuery(from, step, sample));
+      const f = sample ? Math.max(1, ...rows.map((r) => Number(r.f) || 1)) : 1;
+      return { step, rows, span, first, last, how: f > 1 ? "sample" : "exact", factor: f };
+    };
+    if (sampleOK()) {
+      try { return await exact(true); } catch (_) { histMeta.noSample = true; }
+    }
+    return exact(false);
   };
 
   // Debug query: the SQL a search with the toolbar's current values would
@@ -2745,11 +2839,18 @@ async function renderExplore(el, query) {
     let body = block("Rows", q);
     if (timeCol) {
       const span = EX_RANGES[ui.range] ? ui.range : "all";
-      const from = histFrom();
-      body += span === "all"
-        ? block("Histogram, step 1: time span", `SELECT toUInt32(min(toDateTime(${ident(timeCol)}))) AS a, toUInt32(max(toDateTime(${ident(timeCol)}))) AS z FROM ${from}`) +
-          block("Histogram, step 2: rows per bucket (the step is picked from the span, about 200 bars)", histQuery(from, "<step>"))
-        : block("Histogram", histQuery(from, HIST_STEPS[span]));
+      const step = span === "all" ? "<step>" : HIST_STEPS[span];
+      const all = span === "all" ? " (the step is picked from the span, about 200 bars)" : "";
+      if (granulesOK()) {
+        body += `<p class="muted small" style="margin:14px 0 0">The histogram is estimated from the primary index: <code>mergeTreeIndex()</code> lists each granule (about 8,192 rows) with its row count and the time of its first row, so no column data is read. When the estimate comes to under ${fmtQty(HIST_EXACT_UNDER)} rows, or the index can't be read, the exact query below runs instead.</p>`;
+        if (span === "all") body += block("Histogram estimate, step 1: time span", granuleSpanQuery());
+        body += block(`Histogram estimate${span === "all" ? ", step 2" : ""}: rows per bucket${all}`, granuleQuery(step, histLo(span)));
+      }
+      const sample = !granulesOK() && sampleOK();
+      if (sample) body += `<p class="muted small" style="margin:14px 0 0">The table has a sampling key, so the histogram reads a sample of about ${fmtQty(SAMPLE_ROWS)} rows and weighs each one by <code>_sample_factor</code>.</p>`;
+      const from = histFrom(sample);
+      if (span === "all") body += block(`Histogram${granulesOK() ? " exact fallback" : ""}, step 1: time span`, histSpanQuery(from));
+      body += block(`Histogram${granulesOK() ? " exact fallback" : ""}${span === "all" ? ", step 2" : ""}: rows per bucket${all}`, histQuery(from, step, sample));
     }
     body = `<p class="muted small">clickview sends these statements to ClickHouse as they are, with settings on the HTTP request: <code>default_format=JSON</code>, <code>readonly=2</code> and <code>skip_unavailable_shards=1</code>. Nothing here has been run.</p>` + body;
     modal({ title: `Debug query · ${db}.${t}`, body, wide: true, buttons: [
@@ -2758,16 +2859,70 @@ async function renderExplore(el, query) {
       { label: "Close", cls: "primary" },
     ] });
   };
-  const drawHist = ({ step, rows, span, last }) => {
+  // "Nice" top of the y scale: 1, 2, 2.5 or 5 times a power of ten.
+  const niceTop = (v) => {
+    if (v <= 1) return 1;
+    const e = 10 ** Math.floor(Math.log10(v)), f = v / e;
+    return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * e;
+  };
+  const fmtBucket = (b, step) => {
+    const a = new Date(b * 1000), z = new Date((b + step) * 1000);
+    const day = (d) => d.toLocaleDateString();
+    if (step >= 86400) return `${day(a)} – ${day(new Date((b + step - 1) * 1000))}`;
+    return `${a.toLocaleString()} – ${day(a) === day(z) ? z.toLocaleTimeString() : z.toLocaleString()}`;
+  };
+  const drawHist = ({ step, rows, span, last, how, factor }) => {
     const secs = { "15m": 900, "1h": 3600, "24h": 86400, "7d": 604800, "30d": 2592000 }[span];
-    const end = span === "all" ? (rows[rows.length - 1]?.b ?? Math.floor((last || Date.now() / 1000) / step) * step) : Math.floor(Date.now() / 1000 / step) * step;
+    rows = rows.map((r) => ({ b: Number(r.b), c: Number(r.c) }));
+    const end = span === "all" ? (rows[rows.length - 1]?.b ?? Math.floor((Number(last) || Date.now() / 1000) / step) * step) : Math.floor(Date.now() / 1000 / step) * step;
     const start = span !== "all" ? end - secs + step : (rows[0]?.b ?? end);
     const by = new Map(rows.map((r) => [r.b, r.c]));
     const n = Math.min(400, Math.max(1, Math.round((end - start) / step) + 1));
     const buckets = [...Array(n)].map((_, i) => ({ b: start + i * step, c: by.get(start + i * step) || 0 }));
-    const peak = Math.max(1, ...buckets.map((x) => x.c));
-    $("#ex-hist").innerHTML = buckets.map((x) => `<i style="height:${(100 * x.c) / peak}%" title="${new Date(x.b * 1000).toLocaleString()}: ${fmtNum(x.c)} rows"></i>`).join("");
-    $("#ex-hist-axis").innerHTML = `<span>${new Date(start * 1000).toLocaleString()}</span><span>rows per ${fmtSec(step)} · peak ${fmtNum(peak)}</span><span>${new Date(end * 1000).toLocaleString()}</span>`;
+    const peak = Math.max(0, ...buckets.map((x) => x.c));
+    const top = niceTop(peak);
+    const approx = how !== "exact";
+    // y scale: 0, the middle (when it is a whole number) and the top, with grid lines.
+    const ticks = [0, top / 2, top].filter((v) => Number.isInteger(v));
+    $("#ex-hist-y").innerHTML = ticks.map((v) => `<span style="bottom:${(100 * v) / top}%">${fmtQty(v)}</span>`).join("");
+    $("#ex-hist-grid").innerHTML = ticks.filter((v) => v > 0).map((v) => `<i style="bottom:${(100 * v) / top}%"></i>`).join("");
+    $("#ex-hist").innerHTML = buckets.map((x) => `<i style="height:${(100 * x.c) / top}%"></i>`).join("");
+    $("#ex-hist").classList.toggle("approx", approx);
+    const mode = how === "granules"
+      ? `<span class="badge" title="Counted from the primary index (mergeTreeIndex): each granule of about 8,192 rows is spread over its time span. Fast on any range; bars are close but not exact.">≈ estimated from granules</span> <a href="#" id="ex-hist-toggle">count exactly</a>`
+      : how === "sample"
+        ? `<span class="badge" title="Counted on a sample of the table (SAMPLE ${fmtNum(SAMPLE_ROWS)}), each row weighted by its sample factor">≈ estimated from a 1/${fmtNum(Math.round(factor))} sample</span> <a href="#" id="ex-hist-toggle">count exactly</a>`
+        : ui.histExact && (histMeta?.granules?.pk.has(timeCol) || histMeta?.sample)
+          ? `exact counts · <a href="#" id="ex-hist-toggle" title="Estimate the histogram from the primary index or a sample when possible (faster on long ranges)">estimate when possible</a>`
+          : "exact counts";
+    $("#ex-hist-axis").innerHTML = `<span>${new Date(start * 1000).toLocaleString()}</span><span>rows per ${fmtSec(step)} · ${mode}</span><span>${new Date(end * 1000).toLocaleString()}</span>`;
+    const tog = $("#ex-hist-toggle");
+    if (tog) tog.onclick = async (e) => {
+      e.preventDefault();
+      ui.histExact = !ui.histExact;
+      tog.textContent = "counting…";
+      try { drawHist(await histogram()); } catch (err) { toast(err.message, true); }
+    };
+    // Hover: the whole column under the pointer counts, not just the bar, so
+    // short bars are easy to hit.
+    const plot = $("#ex-hist-plot"), tip = $("#ex-hist-tip"), bars = $("#ex-hist").children;
+    let on = -1;
+    const hide = () => { tip.hidden = true; if (on >= 0) bars[on]?.classList.remove("on"); on = -1; };
+    plot.onmouseleave = hide;
+    plot.onmousemove = (e) => {
+      const r = plot.getBoundingClientRect();
+      const i = Math.min(n - 1, Math.max(0, Math.floor(((e.clientX - r.left) / r.width) * n)));
+      if (i !== on) {
+        if (on >= 0) bars[on]?.classList.remove("on");
+        bars[i]?.classList.add("on");
+        on = i;
+        const x = buckets[i];
+        tip.innerHTML = `<b>${approx ? "≈ " : ""}${fmtNum(Math.round(x.c))}</b> rows<div class="muted">${esc(fmtBucket(x.b, step))}</div>`;
+      }
+      tip.hidden = false;
+      const w = tip.offsetWidth, px = e.clientX - r.left;
+      tip.style.left = `${Math.min(r.width - w / 2, Math.max(w / 2, px))}px`;
+    };
   };
 
   // Top values (or numeric stats) of a column or dynamic field, for the current filter.
@@ -2899,7 +3054,7 @@ async function renderExplore(el, query) {
   $("#ex-limit").onchange = search;
   $("#ex-table").onchange = loadTable;
   $("#ex-table").onkeydown = (e) => { if (e.key === "Enter") loadTable(); };
-  exploreTeamTools();
+  exploreTenantTools();
   if (await loadViewFromLink(query)) return;
   await loadTable();
 }
@@ -2921,6 +3076,7 @@ const PAGES = {
   querylog: { title: "Query log", render: renderQueryLog },
   console: { title: "SQL console", render: renderConsole },
   backups: { title: "Backups", render: renderBackups },
+  rebalance: { title: "Rebalance shards", render: renderRebalance },
   settings: { title: "Settings", render: renderSettings },
   dashboards: { title: "Dashboards", render: renderDashboards },
   alerts: { title: "Alerts", render: renderAlerts },

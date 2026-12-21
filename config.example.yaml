@@ -33,6 +33,12 @@ listen: "127.0.0.1:8080"
 #   allowed_hosts: [clickview.example.com]    # Host names browsers use; default: any
 #                                           # (localhost only when listening on 127.0.0.1)
 #   max_body_mb: 10                         # largest SQL text accepted from the browser
+#   pprof:                                  # Go profiling (/debug/pprof/), off by default
+#     enabled: false
+#     listen: 127.0.0.1:6060                # own listener, no login: loopback only unless
+#     # insecure_allow_remote: true         # you set this (profiles can hold secrets)
+#
+# GET /healthz always answers "ok" (no login, no Host check) for liveness probes.
 
 queries:
   # Default auto-refresh interval of the Running queries page (changeable in the UI).
@@ -81,12 +87,12 @@ metrics:
 #
 # Only one clickview may use a given store: each loads it at startup.
 
-# ---- Team features (optional settings) ---------------------------------
+# ---- Tenant features (optional settings) ---------------------------------
 # Alerts, saved views and dashboards, the audit log, scheduled reports and
 # the Fleet page are free and always on. This block only says where alerts
-# and reports are sent (their data goes to storage: above). See docs/TEAM.md.
+# and reports are sent (their data goes to storage: above). See docs/TENANT.md.
 #
-# team:
+# tenant:
 #   public_url: https://clickview.example.com   # links in alerts and reports
 #   audit:
 #     retention_days: 90
@@ -134,6 +140,12 @@ clusters:
     tls:
       ca_file: /etc/clickview/prod-ca.pem
     timeout: 60s
+    # How the Rebalance shards page reaches ONE node directly (copying
+    # schemas and moving parts run on given nodes). {host} is host_name in
+    # system.clusters. Default: the scheme and port of the first url.
+    # node_url: "https://{host}:8443"
+    # node_urls:                         # per node, by host_name or host_name:port
+    #   ch-prod-3: https://ch-prod-3.example.com:8443
 
   - name: reporting
     description: Reporting replica (read-only for safety)

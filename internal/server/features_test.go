@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"clickview/internal/team"
+	"clickview/internal/tenant"
 )
 
 const users = `auth:
@@ -16,7 +16,7 @@ const users = `auth:
     - {username: vic, password: pw-vic-1234567, role: viewer}
 `
 
-func TestTeamFeaturesAreFree(t *testing.T) {
+func TestTenantFeaturesAreFree(t *testing.T) {
 	h, _ := testServer(t, "") // local admin, no key or setup needed
 	for _, path := range []string{"/api/alerts", "/api/views", "/api/dashboards", "/api/reports", "/api/audit", "/api/fleet"} {
 		if w := do(h, "GET", path, "", "", "", nil); w.Code != http.StatusOK {
@@ -42,7 +42,7 @@ func TestAlertsRolesAndValidation(t *testing.T) {
 	if w.Code != 200 {
 		t.Fatalf("operator create: %d %s", w.Code, w.Body)
 	}
-	var got team.AlertRule
+	var got tenant.AlertRule
 	json.Unmarshal(w.Body.Bytes(), &got)
 	if got.Owner != "olga" || got.For != 1 || len(p.Alerts.List()) != 1 {
 		t.Fatalf("saved rule: %+v", got)
@@ -56,9 +56,9 @@ func TestAlertsRolesAndValidation(t *testing.T) {
 func TestViewsAreSharedOrPrivate(t *testing.T) {
 	h, _, _ := testServerPro(t, users)
 	do(h, "POST", "/api/views", "vic", "pw-vic-1234567", `{"name":"mine","cluster":"c1","table":"otel.logs","shared":false}`, csrf)
-	do(h, "POST", "/api/views", "vic", "pw-vic-1234567", `{"name":"team errors","cluster":"c1","table":"otel.logs","where":"SeverityText = 'ERROR'","range":"1h","shared":true}`, csrf)
+	do(h, "POST", "/api/views", "vic", "pw-vic-1234567", `{"name":"tenant errors","cluster":"c1","table":"otel.logs","where":"SeverityText = 'ERROR'","range":"1h","shared":true}`, csrf)
 	w := do(h, "GET", "/api/views?cluster=c1", "olga", "pw-olga-123456", "", nil)
-	if !strings.Contains(w.Body.String(), "team errors") || strings.Contains(w.Body.String(), `"mine"`) {
+	if !strings.Contains(w.Body.String(), "tenant errors") || strings.Contains(w.Body.String(), `"mine"`) {
 		t.Errorf("olga should see only the shared view: %s", w.Body)
 	}
 	if w := do(h, "GET", "/api/views", "vic", "pw-vic-1234567", "", nil); !strings.Contains(w.Body.String(), `"mine"`) {
@@ -77,7 +77,7 @@ func TestAuditLogRecordsChanges(t *testing.T) {
 		t.Errorf("operator read the audit log: %d", w.Code)
 	}
 	w := do(h, "GET", "/api/audit", "ann", "pw-ann-123456", "", nil)
-	var out struct{ Events []team.Event }
+	var out struct{ Events []tenant.Event }
 	json.Unmarshal(w.Body.Bytes(), &out)
 	if len(out.Events) != 3 {
 		t.Fatalf("want 3 events (write, refused, failed login), got %d: %s", len(out.Events), w.Body)
@@ -103,5 +103,23 @@ func TestFleet(t *testing.T) {
 	w := do(h, "GET", "/api/fleet", "", "", "", nil)
 	if w.Code != 200 || !strings.Contains(w.Body.String(), `"cluster":"c1"`) || !strings.Contains(w.Body.String(), `"cluster":"ro"`) {
 		t.Errorf("fleet: %d %s", w.Code, w.Body)
+	}
+}
+
+func TestRebalanceChangesNeedAnAdmin(t *testing.T) {
+	h, _, _ := testServerPro(t, users)
+	for _, path := range []string{"/api/clusters/c1/rebalance/schema/apply", "/api/clusters/c1/rebalance/job", "/api/clusters/c1/rebalance/job/cancel"} {
+		for _, u := range [][2]string{{"vic", "pw-vic-1234567"}, {"olga", "pw-olga-123456"}} {
+			if w := do(h, "POST", path, u[0], u[1], `{"ids":["x"],"plan_id":"x"}`, csrf); w.Code != http.StatusForbidden {
+				t.Errorf("%s by %s: got %d %s", path, u[0], w.Code, w.Body)
+			}
+		}
+	}
+	// An admin with a plan id that was never made gets a clear refusal.
+	if w := do(h, "POST", "/api/clusters/c1/rebalance/job", "ann", "pw-ann-123456", `{"plan_id":"nope"}`, csrf); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "expired") {
+		t.Errorf("unknown plan: %d %s", w.Code, w.Body)
+	}
+	if w := do(h, "GET", "/api/clusters/c1/rebalance/job", "vic", "pw-vic-1234567", "", nil); w.Code != 200 || !strings.Contains(w.Body.String(), `"job":null`) {
+		t.Errorf("no job yet: %d %s", w.Code, w.Body)
 	}
 }

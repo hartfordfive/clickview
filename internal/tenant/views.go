@@ -1,4 +1,4 @@
-package team
+package tenant
 
 import (
 	"encoding/json"
@@ -68,9 +68,40 @@ type Panel struct {
 	Wide  bool   `json:"wide,omitempty"` // takes the full row
 }
 
+// PanelPlace is one panel's spot in a dashboard layout: its id and width.
+type PanelPlace struct {
+	ID   string `json:"id"`
+	Wide bool   `json:"wide"`
+}
+
+// Arrange puts the panels in the order of places and sets their widths. The
+// places must name every panel once, so a layout saved from a stale page (a
+// panel added or removed since) is refused instead of losing a panel.
+func (d *Dashboard) Arrange(places []PanelPlace) error {
+	if len(places) != len(d.Panels) {
+		return fmt.Errorf("the layout names %d panels, the dashboard has %d: reload the page", len(places), len(d.Panels))
+	}
+	byID := make(map[string]Panel, len(d.Panels))
+	for _, pn := range d.Panels {
+		byID[pn.ID] = pn
+	}
+	out := make([]Panel, 0, len(places))
+	for _, pl := range places {
+		pn, ok := byID[pl.ID]
+		if !ok {
+			return fmt.Errorf("no panel %q on this dashboard (or it is named twice): reload the page", pl.ID)
+		}
+		delete(byID, pl.ID)
+		pn.Wide = pl.Wide
+		out = append(out, pn)
+	}
+	d.Panels = out
+	return nil
+}
+
 var ranges = []string{"", "15m", "1h", "6h", "24h", "7d", "30d", "all"}
 
-func (p *Team) ValidateView(v *View) error {
+func (p *Tenant) ValidateView(v *View) error {
 	if v.Columns == nil {
 		v.Columns = []string{}
 	}
@@ -93,7 +124,7 @@ func (p *Team) ValidateView(v *View) error {
 	return nil
 }
 
-func (p *Team) ValidateDashboard(d *Dashboard) error {
+func (p *Tenant) ValidateDashboard(d *Dashboard) error {
 	d.Name = strings.TrimSpace(d.Name)
 	if d.Name == "" {
 		return fmt.Errorf("name is required")

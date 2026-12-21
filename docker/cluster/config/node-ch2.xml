@@ -6,7 +6,7 @@
     <interserver_http_host>ch2</interserver_http_host>
     <macros>
         <cluster>lab</cluster>
-        <shard>01</shard>
+        <shard>02</shard>
         <replica>ch2</replica>
     </macros>
 </clickhouse>

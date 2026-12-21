@@ -16,8 +16,8 @@ func (s *Server) prefsRoutes(mux *http.ServeMux) {
 
 func (s *Server) handlePrefs(w http.ResponseWriter, r *http.Request) {
 	u := displayName(userFrom(r))
-	_, saved := s.team.Prefs.Get(u)
-	writeJSON(w, 200, map[string]any{"user": u, "saved": saved, "values": s.team.PrefsOf(u), "storage": s.team.Store.Kind()})
+	_, saved := s.tenant.Prefs.Get(u)
+	writeJSON(w, 200, map[string]any{"user": u, "saved": saved, "values": s.tenant.PrefsOf(u), "storage": s.tenant.Store.Kind()})
 }
 
 // handlePrefsSave takes {"set": {"clickview.key": "value" | null}, "replace": false}.
@@ -30,7 +30,7 @@ func (s *Server) handlePrefsSave(w http.ResponseWriter, r *http.Request) {
 	if !s.readBody(w, r, &in) {
 		return
 	}
-	if err := s.team.SetPrefs(displayName(userFrom(r)), in.Set, in.Replace); err != nil {
+	if err := s.tenant.SetPrefs(displayName(userFrom(r)), in.Set, in.Replace); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}

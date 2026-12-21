@@ -1,4 +1,4 @@
-package team
+package tenant
 
 import (
 	"fmt"
@@ -26,7 +26,7 @@ const (
 )
 
 // PrefsOf returns a copy of the user's preferences (empty if none).
-func (p *Team) PrefsOf(user string) map[string]string {
+func (p *Tenant) PrefsOf(user string) map[string]string {
 	u, ok := p.Prefs.Get(user)
 	if !ok || u.Values == nil {
 		return map[string]string{}
@@ -36,7 +36,7 @@ func (p *Team) PrefsOf(user string) map[string]string {
 
 // SetPrefs applies changes to the user's preferences: a nil value
 // deletes the key. With replace, keys not in changes are dropped.
-func (p *Team) SetPrefs(user string, changes map[string]*string, replace bool) error {
+func (p *Tenant) SetPrefs(user string, changes map[string]*string, replace bool) error {
 	vals := map[string]string{}
 	if !replace {
 		vals = p.PrefsOf(user)

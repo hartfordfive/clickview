@@ -101,15 +101,16 @@ Browser                         clickview                                   Clic
 | **Parts** | A tables × nodes grid of active parts, coloured by the worst partition (vs. `parts_to_delay_insert`), Δ when replicas of a shard disagree, plus detached parts | `system.parts`, `detached_parts` |
 | **Replication** | Replicas (read-only, delay, queue, log lag, errors), the replication queue, Keeper sessions and Distributed send queues | `system.replicas`, `replication_queue`, `zookeeper_connection`, `distribution_queue` |
 | **TTL** | Retention of every MergeTree table of a database on every node: rules (DELETE / MOVE / RECOMPRESS / GROUP BY, column TTLs), an **expiry timeline** of the data on disk, how much is past its TTL but still on disk, TTLs that differ between nodes, stale (not materialized) TTLs, last TTL merge, an exact "Scan rows" count. Per table: plain-language rules, partitions by expiry, TTL per node, Materialize / Change / Remove TTL | `system.tables`, `parts` (`delete_ttl_info_*`, `move_ttl_info`…), `part_log` |
-| **Explore** | Browse a table's rows (time range, WHERE, rows-over-time histogram, top values) with **dynamic fields**: named ClickHouse expressions (regex extract, JSON key, key=value, map value, custom) kept in your browser and added to the SELECT as `expr AS name`, usable in WHERE. A preview runs a field on 100 rows. A **time field** picker per table (any Date/DateTime column, or a dynamic field typed DateTime) drives the time range, the histogram and the sort; it defaults to the sorting key's time column. Nothing is changed on the server | the table itself |
+| **Explore** | Browse a table's rows (time range, WHERE, rows-over-time histogram with a y scale and per-bar counts, estimated from the primary index or a sample on large tables, top values) with **dynamic fields**: named ClickHouse expressions (regex extract, JSON key, key=value, map value, custom) kept in your browser and added to the SELECT as `expr AS name`, usable in WHERE. A preview runs a field on 100 rows. A **time field** picker per table (any Date/DateTime column, or a dynamic field typed DateTime) drives the time range, the histogram and the sort; it defaults to the sorting key's time column. Nothing is changed on the server | the table itself |
 | **Running queries** | The top-like view: tree or flat, filters by kind/user/text, progress, memory, threads, EXPLAIN, Kill | `GET /api/…/queries` |
 | **Merges & mutations** | Running merges with progress and ETA; mutations with parts to do, fail reason and Kill | `system.merges`, `mutations` |
 | **Query log** | Recent queries, **top patterns** (`normalizeQuery`, total/avg/p95 time) and errors, with filters and profile events | `system.query_log` on all nodes |
 | **SQL console** | Tabs, history, examples, table/JSON/text results, CSV export, Format SQL, EXPLAIN, Kill for the running statement | `POST /api/…/query` |
 | **Backups** | BACKUP / RESTORE history and status; start one from an editable statement | `system.backups` |
+| **Rebalance shards** | After adding nodes: copy missing databases and tables to them (`CREATE … IF NOT EXISTS`), see how each table is spread over the shards, get a plan of part moves that evens it out, and run it after approval (ReplicatedMergeTree: `FETCH PART` → `ATTACH PART` on the new shard, `DROP PART` on the old one), with live progress and cancel. See [docs/REBALANCE.md](docs/REBALANCE.md) | `system.tables`, `parts`, `replicas` on each node |
 | **Settings** | Server, query/profile and MergeTree settings, "only changed" by default | `system.server_settings`, `settings`, `merge_tree_settings` |
 | **Fleet** | Every configured cluster side by side: version, nodes, disk, queries, parts, replication, failed queries | each cluster's `system.*` tables |
-| **Dashboards, Alerts, Reports, Audit log** | Team features, free like everything else: shared Explore views and SQL dashboards, threshold alerts to Slack / email / PagerDuty / Alertmanager / webhooks, scheduled CSV reports, and a searchable audit log. See [docs/TEAM.md](docs/TEAM.md) | your SQL, the `storage:` backend |
+| **Dashboards, Alerts, Reports, Audit log** | Tenant features, free like everything else: shared Explore views and SQL dashboards, threshold alerts to Slack / email / PagerDuty / Alertmanager / webhooks, scheduled CSV reports, and a searchable audit log. See [docs/TENANT.md](docs/TENANT.md) | your SQL, the `storage:` backend |
 
 **Settings** (top right) shows what clickview remembers for you, saved on the server in the `storage:` backend
 (files, SQLite or PostgreSQL) so it follows you to any browser: filters, checkboxes,
@@ -311,7 +312,8 @@ internal/topology            remote cluster detection and node list
 internal/queries             system.processes → parent/child tree + summary
 internal/metrics             background poller and Prometheus collector
 internal/server              routes, role checks, kill endpoints, auth, browser protections
-internal/team                 team features: alerts, reports, shared views, dashboards, audit log, fleet
+internal/rebalance           schema copy to new nodes, shard balance planner, part-move jobs
+internal/tenant                 tenant features: alerts, reports, shared views, dashboards, audit log, fleet
 web/static                   index.html, app.js, style.css (embedded)
 scripts/                     demo cluster, test data, load generator, screenshots
 ```

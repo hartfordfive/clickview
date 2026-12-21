@@ -13,7 +13,7 @@ import (
 	"clickview/internal/config"
 	"clickview/internal/metrics"
 	"clickview/internal/sqlguard"
-	"clickview/internal/team"
+	"clickview/internal/tenant"
 	"clickview/internal/topology"
 )
 
@@ -85,8 +85,8 @@ func testServer(t *testing.T, extra string) (http.Handler, *fakeCH) {
 	return h, f
 }
 
-// testServerPro is testServer that also returns the team features; their data goes to a temp dir.
-func testServerPro(t *testing.T, extra string) (http.Handler, *fakeCH, *team.Team) {
+// testServerPro is testServer that also returns the tenant features; their data goes to a temp dir.
+func testServerPro(t *testing.T, extra string) (http.Handler, *fakeCH, *tenant.Tenant) {
 	t.Helper()
 	f := &fakeCH{}
 	srv := httptest.NewServer(http.HandlerFunc(f.handler))
@@ -105,8 +105,8 @@ func testServerPro(t *testing.T, extra string) (http.Handler, *fakeCH, *team.Tea
 	}
 	static := fstest.MapFS{"index.html": {Data: []byte("<html></html>")}}
 	topo := topology.NewResolver()
-	cfg.Team.DataDir = t.TempDir()
-	p, err := team.New(&cfg.Team, clients, nil)
+	cfg.Tenant.DataDir = t.TempDir()
+	p, err := tenant.New(&cfg.Tenant, clients, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -155,6 +155,14 @@ func TestCSRFAndHost(t *testing.T) {
 	h.ServeHTTP(w, r)
 	if w.Code != http.StatusMisdirectedRequest {
 		t.Fatalf("rebinding Host: got %d", w.Code)
+	}
+	// Probes call /healthz by IP address: no Host check there.
+	r = httptest.NewRequest("GET", "/healthz", nil)
+	r.Host = "10.1.2.3:8080"
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != 200 || w.Body.String() != "ok\n" || w.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("/healthz by IP: got %d %q %q", w.Code, w.Body, w.Header().Get("Cache-Control"))
 	}
 }
 
