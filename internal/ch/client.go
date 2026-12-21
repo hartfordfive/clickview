@@ -325,3 +325,15 @@ func Quote(s string) string {
 func Ident(s string) string {
 	return "`" + strings.NewReplacer("\\", "\\\\", "`", "\\`").Replace(s) + "`"
 }
+
+// ForNode returns a client that talks to one node only, at url, with the
+// same credentials and TLS settings. timeout replaces the cluster timeout
+// when not zero (moving a large part can take longer than a page query).
+func (c *Client) ForNode(url string, timeout time.Duration) (*Client, error) {
+	cfg := *c.cfg
+	cfg.URLs = []string{url}
+	if timeout > 0 {
+		cfg.Timeout.Duration = timeout
+	}
+	return New(&cfg, c.observer)
+}

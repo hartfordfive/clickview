@@ -20,6 +20,8 @@ import (
 	"clickview/internal/config"
 	"clickview/internal/metrics"
 	"clickview/internal/server"
+	"clickview/internal/store"
+	"clickview/internal/tenant"
 	"clickview/internal/topology"
 	"clickview/web"
 )
@@ -109,6 +111,22 @@ func run(args []string) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	// Everything clickview saves (alerts, reports, views, dashboards,
+	// preferences, audit log) goes to the storage: backend.
+	st, err := store.Open(cfg.Storage)
+	if err != nil {
+		slog.Error("storage", "type", cfg.Storage.Type, "err", err)
+		return 1
+	}
+	defer st.Close()
+	slog.Info("storage", "type", st.Kind(), "where", storageWhere(cfg.Storage))
+	tenantFeatures, err := tenant.New(&cfg.Tenant, clients, st)
+	if err != nil {
+		slog.Error("tenant", "err", err)
+		return 1
+	}
+	tenantFeatures.Run(ctx)
+
 	topo := topology.NewResolver()
 	var poller *metrics.Poller
 	if cfg.Metrics.IsEnabled() {
@@ -124,7 +142,7 @@ func run(args []string) int {
 	}
 	srv := &http.Server{
 		Addr:              cfg.Listen,
-		Handler:           server.New(cfg, clients, poller, topo, web.Static()).Handler(),
+		Handler:           server.New(cfg, clients, poller, topo, web.Static(), tenantFeatures).Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       60 * time.Second,
 		WriteTimeout:      slowest + 30*time.Second,
@@ -145,6 +163,12 @@ func run(args []string) int {
 		slog.Error("cannot listen; is another program using this port? change `listen` in the config", "addr", cfg.Listen, "err", err)
 		return 1
 	}
+	if p := cfg.Server.Pprof; p.Enabled {
+		if err := startPprof(ctx, p.Listen); err != nil {
+			slog.Error("pprof: cannot listen; change server.pprof.listen in the config", "addr", p.Listen, "err", err)
+			return 1
+		}
+	}
 	scheme := "http"
 	if cfg.Server.TLSCertFile != "" {
 		scheme = "https"
@@ -163,4 +187,38 @@ func run(args []string) int {
 		return 1
 	}
 	return 0
+}
+
+// startPprof serves Go's profiling endpoints on their own address until ctx
+// ends. They have no login: config keeps the address on loopback unless
+// server.pprof.insecure_allow_remote is set.
+func startPprof(ctx context.Context, addr string) error {
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return err
+	}
+	ps := &http.Server{Handler: server.PprofHandler(), ReadHeaderTimeout: 10 * time.Second}
+	go func() {
+		<-ctx.Done()
+		_ = ps.Close()
+	}()
+	go func() {
+		if err := ps.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			slog.Error("pprof server", "err", err)
+		}
+	}()
+	slog.Warn("pprof profiling endpoints are on; turn server.pprof off when done", "url", "http://"+ln.Addr().String()+"/debug/pprof/")
+	return nil
+}
+
+// storageWhere names where the data goes, for the startup log line (never
+// the Postgres DSN, which may hold a password).
+func storageWhere(s config.StorageConfig) string {
+	switch s.Type {
+	case config.StorageSQLite:
+		return s.Path
+	case config.StoragePostgres:
+		return "postgres (dsn from config)"
+	}
+	return s.Dir
 }

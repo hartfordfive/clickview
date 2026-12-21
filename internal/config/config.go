@@ -11,6 +11,8 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"path/filepath"
+	"reflect"
 	"strings"
 	"time"
 
@@ -43,6 +45,105 @@ type Config struct {
 	Metrics MetricsConfig `yaml:"metrics"`
 	// Clusters is the list of ClickHouse clusters the tool can reach.
 	Clusters []Cluster `yaml:"clusters"`
+	// Tenant configures the tenant features (alerts, shared views, audit log,
+	// reports).
+	Tenant TenantConfig `yaml:"tenant"`
+	// LegacyTeam is team:, the old name of the tenant: block. It is still
+	// read and moved into Tenant; setting both is an error.
+	LegacyTeam *TenantConfig `yaml:"team,omitempty"`
+	// Storage says where clickview keeps what it saves: alerts, views,
+	// dashboards, reports, each user's preferences and the audit log.
+	Storage StorageConfig `yaml:"storage"`
+}
+
+// Storage backends.
+const (
+	StorageFile     = "file"
+	StorageSQLite   = "sqlite"
+	StoragePostgres = "postgres"
+)
+
+// StorageConfig is the storage: block.
+type StorageConfig struct {
+	// Type is file (default), sqlite or postgres.
+	Type string `yaml:"type,omitempty"`
+	// Dir is the directory of the file backend, and where the SQLite file
+	// goes when path is not set. Default ./clickview-data.
+	Dir string `yaml:"dir,omitempty"`
+	// Path is the SQLite database file. Default <dir>/clickview.db.
+	Path string `yaml:"path,omitempty"`
+	// DSN is the PostgreSQL connection string, e.g.
+	// postgres://clickview:secret@db:5432/clickview?sslmode=require
+	DSN string `yaml:"dsn,omitempty"`
+	// DSNFile reads the DSN from a file instead (it holds a password).
+	DSNFile string `yaml:"dsn_file,omitempty"`
+}
+
+// TenantConfig is the tenant: block (tenant features, all free).
+type TenantConfig struct {
+	// DataDir is the old name of storage.dir, still read when storage.dir
+	// is not set. After loading it always equals storage.dir.
+	DataDir string `yaml:"data_dir,omitempty"`
+	// PublicURL is how people reach this clickview, for links in alerts and
+	// reports (e.g. https://clickview.example.com). Optional.
+	PublicURL string `yaml:"public_url,omitempty"`
+	// Audit controls the audit log kept on disk.
+	Audit AuditConfig `yaml:"audit"`
+	// SMTP sends email for alerts and reports.
+	SMTP *SMTPConfig `yaml:"smtp,omitempty"`
+	// Channels are the places alerts and reports can be sent. They live in
+	// the config, not the UI, because their URLs and keys are secrets.
+	Channels []Channel `yaml:"channels,omitempty"`
+}
+
+// AuditConfig is the tenant.audit: block.
+type AuditConfig struct {
+	// RetentionDays: entries older than this are deleted. Default 90.
+	RetentionDays int `yaml:"retention_days,omitempty"`
+	// LogReads also records read-only queries from the SQL console
+	// (not the UI's own page queries). Default false: only changes.
+	LogReads bool `yaml:"log_reads,omitempty"`
+}
+
+// SMTPConfig is the tenant.smtp: block.
+type SMTPConfig struct {
+	Host         string `yaml:"host"`
+	Port         int    `yaml:"port,omitempty"` // default 587
+	Username     string `yaml:"username,omitempty"`
+	Password     string `yaml:"password,omitempty"`
+	PasswordFile string `yaml:"password_file,omitempty"`
+	From         string `yaml:"from"`
+	// TLS: "starttls" (default), "tls" (port 465) or "none" (local relay only).
+	TLS string `yaml:"tls,omitempty"`
+}
+
+// Channel types.
+const (
+	ChannelSlack        = "slack"        // Slack incoming webhook URL
+	ChannelWebhook      = "webhook"      // any URL, receives a JSON POST
+	ChannelEmail        = "email"        // needs tenant.smtp
+	ChannelPagerDuty    = "pagerduty"    // Events API v2 routing key
+	ChannelAlertmanager = "alertmanager" // Prometheus Alertmanager base URL
+)
+
+// Channel is one destination for alerts and reports.
+type Channel struct {
+	Name string `yaml:"name"`
+	Type string `yaml:"type"`
+	// URL of a Slack incoming webhook or of any webhook.
+	URL     string `yaml:"url,omitempty"`
+	URLFile string `yaml:"url_file,omitempty"`
+	// URLs lists every peer of an Alertmanager cluster (type alertmanager).
+	// Each alert goes to all of them; the peers de-duplicate. url alone works too.
+	URLs []string `yaml:"urls,omitempty"`
+	// To lists email addresses (type email).
+	To []string `yaml:"to,omitempty"`
+	// RoutingKey of a PagerDuty Events API v2 integration.
+	RoutingKey     string `yaml:"routing_key,omitempty"`
+	RoutingKeyFile string `yaml:"routing_key_file,omitempty"`
+	// Labels are added to every alert sent to Alertmanager (type alertmanager),
+	// for routing: team, severity, env…
+	Labels map[string]string `yaml:"labels,omitempty"`
 }
 
 // Roles a UI user can have. Each one includes everything the one before allows.
@@ -88,6 +189,42 @@ type ServerConfig struct {
 	AllowedHosts []string `yaml:"allowed_hosts,omitempty"`
 	// MaxBodyMB caps request bodies (SQL text) sent from the browser. Default 10.
 	MaxBodyMB int `yaml:"max_body_mb,omitempty"`
+	// Pprof serves Go's profiling endpoints (/debug/pprof/) on a listener of
+	// their own. Off by default.
+	Pprof PprofConfig `yaml:"pprof"`
+}
+
+// DefaultPprofListen keeps the profiling endpoints on the local machine.
+const DefaultPprofListen = "127.0.0.1:6060"
+
+// PprofConfig is the server.pprof: block.
+type PprofConfig struct {
+	// Enabled turns the profiling listener on. Default false.
+	Enabled bool `yaml:"enabled"`
+	// Listen is its address. Default 127.0.0.1:6060. It has no login, so
+	// it must stay on loopback unless insecure_allow_remote is set.
+	Listen string `yaml:"listen,omitempty"`
+	// InsecureAllowRemote lets Listen be a non-loopback address. Profiles
+	// can hold secrets from memory (passwords, query text): only set this
+	// on a private network.
+	InsecureAllowRemote bool `yaml:"insecure_allow_remote,omitempty"`
+}
+
+func (p *PprofConfig) check() error {
+	if p.Listen == "" {
+		p.Listen = DefaultPprofListen
+	}
+	if !p.Enabled {
+		return nil
+	}
+	if _, _, err := net.SplitHostPort(p.Listen); err != nil {
+		return fmt.Errorf("config: server.pprof.listen %q: %w", p.Listen, err)
+	}
+	if !IsLoopback(p.Listen) && !p.InsecureAllowRemote {
+		return fmt.Errorf("config: server.pprof.listen %q is not a loopback address; pprof has no login, so keep it on 127.0.0.1 "+
+			"(or set server.pprof.insecure_allow_remote: true on a private network)", p.Listen)
+	}
+	return nil
 }
 
 type QueriesConfig struct {
@@ -180,6 +317,37 @@ type Cluster struct {
 	ReadOnly bool     `yaml:"read_only,omitempty"`
 	TLS      TLS      `yaml:"tls,omitempty"`
 	Timeout  Duration `yaml:"timeout,omitempty"`
+	// NodeURL is how clickview reaches one node directly, for the
+	// Rebalance page (schema sync and part moves must run on a given
+	// node). {host} is the host_name from system.clusters. Default: the
+	// scheme and port of the first url with {host}, e.g. http://{host}:8123.
+	NodeURL string `yaml:"node_url,omitempty"`
+	// NodeURLs overrides NodeURL for single nodes, by host_name, or by
+	// "host_name:port" (the native port in system.clusters) when several
+	// nodes share a host. E.g. ch1: http://localhost:8124 when Docker maps
+	// the ports, or "127.0.0.1:9002": http://127.0.0.1:8124.
+	NodeURLs map[string]string `yaml:"node_urls,omitempty"`
+}
+
+// NodeURLFor returns the node_urls entry of the node that system.clusters
+// lists as host:port, if there is one.
+func (c *Cluster) NodeURLFor(host string, port int) (string, bool) {
+	if u, ok := c.NodeURLs[fmt.Sprintf("%s:%d", host, port)]; ok {
+		return strings.TrimRight(u, "/"), true
+	}
+	if u, ok := c.NodeURLs[host]; ok {
+		return strings.TrimRight(u, "/"), true
+	}
+	return "", false
+}
+
+// URLForNode returns the HTTP URL of the node that system.clusters lists
+// as host:port: its node_urls entry, else node_url with {host} filled in.
+func (c *Cluster) URLForNode(host string, port int) string {
+	if u, ok := c.NodeURLFor(host, port); ok {
+		return u
+	}
+	return strings.TrimRight(strings.ReplaceAll(c.NodeURL, "{host}", host), "/")
 }
 
 type TLS struct {
@@ -222,6 +390,12 @@ func Parse(raw []byte) (*Config, error) {
 	if err := dec.Decode(&c); err != nil && !errors.Is(err, io.EOF) {
 		return nil, fmt.Errorf("parse config: %w", err)
 	}
+	if c.LegacyTeam != nil {
+		if !reflect.DeepEqual(c.Tenant, TenantConfig{}) {
+			return nil, fmt.Errorf("config: tenant: and team: (its old name) are both set: keep tenant:")
+		}
+		c.Tenant, c.LegacyTeam = *c.LegacyTeam, nil
+	}
 	if c.Listen == "" {
 		c.Listen = DefaultListen
 	}
@@ -231,7 +405,16 @@ func Parse(raw []byte) (*Config, error) {
 	if (c.Server.TLSCertFile == "") != (c.Server.TLSKeyFile == "") {
 		return nil, fmt.Errorf("config: server.tls_cert_file and server.tls_key_file must be set together")
 	}
+	if err := c.Server.Pprof.check(); err != nil {
+		return nil, err
+	}
 	if err := c.loadAuth(); err != nil {
+		return nil, err
+	}
+	if err := c.Tenant.check(); err != nil {
+		return nil, err
+	}
+	if err := c.Storage.check(&c.Tenant); err != nil {
 		return nil, err
 	}
 	if c.Queries.RefreshInterval.Duration == 0 {
@@ -296,8 +479,32 @@ func Parse(raw []byte) (*Config, error) {
 		if cl.Timeout.Duration == 0 {
 			cl.Timeout.Duration = 60 * time.Second
 		}
+		if cl.NodeURL == "" {
+			pu, _ := url.Parse(cl.URLs[0])
+			port := pu.Port()
+			if port == "" {
+				port = map[string]string{"http": "8123", "https": "8443"}[pu.Scheme]
+			}
+			cl.NodeURL = pu.Scheme + "://{host}:" + port
+		}
+		for host, u := range cl.NodeURLs {
+			if err := checkNodeURL(strings.ReplaceAll(u, "{host}", host)); err != nil {
+				return nil, fmt.Errorf("config: cluster %q: node_urls[%s]: %w", cl.Name, host, err)
+			}
+		}
+		if err := checkNodeURL(strings.ReplaceAll(cl.NodeURL, "{host}", "node")); err != nil {
+			return nil, fmt.Errorf("config: cluster %q: node_url: %w", cl.Name, err)
+		}
 	}
 	return &c, nil
+}
+
+func checkNodeURL(u string) error {
+	pu, err := url.Parse(u)
+	if err != nil || (pu.Scheme != "http" && pu.Scheme != "https") || pu.Host == "" || pu.User != nil || pu.RawQuery != "" {
+		return fmt.Errorf("%q must look like http://{host}:8123 (no credentials, no query string)", u)
+	}
+	return nil
 }
 
 func validIdent(s string) bool {
@@ -403,4 +610,124 @@ func (c *Config) Cluster(name string) (*Cluster, bool) {
 		}
 	}
 	return nil, false
+}
+
+// check fills in storage: defaults. tenant.data_dir is the old name of dir.
+func (s *StorageConfig) check(p *TenantConfig) error {
+	if s.Dir == "" {
+		s.Dir = p.DataDir
+	} else if p.DataDir != "" && p.DataDir != s.Dir {
+		return fmt.Errorf("config: storage.dir and tenant.data_dir (its old name) are both set: keep storage.dir")
+	}
+	if s.Dir == "" {
+		s.Dir = "./clickview-data"
+	}
+	p.DataDir = s.Dir
+	if err := readSecret(&s.DSN, s.DSNFile, "storage.dsn_file"); err != nil {
+		return err
+	}
+	switch s.Type {
+	case "":
+		s.Type = StorageFile
+		fallthrough
+	case StorageFile:
+		if s.Path != "" || s.DSN != "" {
+			return fmt.Errorf("config: storage.path and storage.dsn are for sqlite and postgres, not type file")
+		}
+	case StorageSQLite:
+		if s.DSN != "" {
+			return fmt.Errorf("config: storage.dsn is for postgres, not sqlite")
+		}
+		if s.Path == "" {
+			s.Path = filepath.Join(s.Dir, "clickview.db")
+		}
+	case StoragePostgres:
+		if s.DSN == "" {
+			return fmt.Errorf("config: storage type postgres needs dsn or dsn_file")
+		}
+		if s.Path != "" {
+			return fmt.Errorf("config: storage.path is for sqlite, not postgres")
+		}
+	default:
+		return fmt.Errorf("config: storage.type must be file, sqlite or postgres, not %q", s.Type)
+	}
+	return nil
+}
+
+// check fills in tenant: defaults and validates channels.
+func (p *TenantConfig) check() error {
+	p.PublicURL = strings.TrimRight(p.PublicURL, "/")
+	if p.Audit.RetentionDays <= 0 {
+		p.Audit.RetentionDays = 90
+	}
+	if p.SMTP != nil {
+		if p.SMTP.Host == "" || p.SMTP.From == "" {
+			return fmt.Errorf("config: tenant.smtp needs host and from")
+		}
+		if p.SMTP.Port == 0 {
+			p.SMTP.Port = 587
+		}
+		switch p.SMTP.TLS {
+		case "":
+			p.SMTP.TLS = "starttls"
+		case "starttls", "tls", "none":
+		default:
+			return fmt.Errorf("config: tenant.smtp.tls must be starttls, tls or none")
+		}
+		if err := readSecret(&p.SMTP.Password, p.SMTP.PasswordFile, "tenant.smtp.password_file"); err != nil {
+			return err
+		}
+	}
+	seen := map[string]bool{}
+	for i := range p.Channels {
+		ch := &p.Channels[i]
+		if ch.Name == "" || seen[ch.Name] {
+			return fmt.Errorf("config: tenant.channels #%d: a unique name is required", i+1)
+		}
+		seen[ch.Name] = true
+		if err := readSecret(&ch.URL, ch.URLFile, "tenant.channels "+ch.Name+" url_file"); err != nil {
+			return err
+		}
+		if err := readSecret(&ch.RoutingKey, ch.RoutingKeyFile, "tenant.channels "+ch.Name+" routing_key_file"); err != nil {
+			return err
+		}
+		switch ch.Type {
+		case ChannelSlack, ChannelWebhook:
+			if !httpURL(ch.URL) {
+				return fmt.Errorf("config: tenant.channels %s: url must be an http(s) URL", ch.Name)
+			}
+		case ChannelAlertmanager:
+			if ch.URL != "" {
+				ch.URLs = append([]string{ch.URL}, ch.URLs...)
+				ch.URL = ""
+			}
+			if len(ch.URLs) == 0 {
+				return fmt.Errorf("config: tenant.channels %s: alertmanager needs urls: [one per peer]", ch.Name)
+			}
+			for _, u := range ch.URLs {
+				if !httpURL(u) {
+					return fmt.Errorf("config: tenant.channels %s: %q is not an http(s) URL", ch.Name, u)
+				}
+			}
+		case ChannelEmail:
+			if len(ch.To) == 0 {
+				return fmt.Errorf("config: tenant.channels %s: email needs to: [addresses]", ch.Name)
+			}
+			if p.SMTP == nil {
+				return fmt.Errorf("config: tenant.channels %s: email needs a tenant.smtp block", ch.Name)
+			}
+		case ChannelPagerDuty:
+			if ch.RoutingKey == "" {
+				return fmt.Errorf("config: tenant.channels %s: pagerduty needs routing_key", ch.Name)
+			}
+		default:
+			return fmt.Errorf("config: tenant.channels %s: type must be slack, webhook, email, pagerduty or alertmanager", ch.Name)
+		}
+	}
+	return nil
+}
+
+func httpURL(s string) bool {
+	u, err := url.Parse(s)
+	return err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Host != ""
 }

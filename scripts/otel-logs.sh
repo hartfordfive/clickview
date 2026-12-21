@@ -6,9 +6,10 @@
 #
 #   scripts/otel-logs.sh                         # 1M rows into otel.otel_logs on localhost:8123
 #   scripts/otel-logs.sh -n 50000000 -d 14       # 50M rows spread over the last 14 days
-#   scripts/otel-logs.sh -n 10000000 -c demo -u http://127.0.0.1:18121 -p ''
-#                                                # on a cluster: ReplicatedMergeTree on every
-#                                                # node + a Distributed table to insert through
+#   scripts/otel-logs.sh -u http://127.0.0.1:8124 -c lab -n 10m
+#                                                # on a cluster (here the docker/cluster lab):
+#                                                # ReplicatedMergeTree on every node + a
+#                                                # Distributed table to insert through
 #   scripts/otel-logs.sh -r -n 0                 # only (re)create the table, no data
 #
 # Options (environment variables in brackets):
@@ -71,7 +72,7 @@ done
 sql() {
   local out
   if ! out=$(curl -sS --fail-with-body -H "X-ClickHouse-User: $CH_USER" -H "X-ClickHouse-Key: $CH_PASSWORD" \
-      "$CH_URL/?distributed_ddl_task_timeout=120&max_execution_time=0" --data-binary "$1"); then
+      "$CH_URL/?distributed_ddl_task_timeout=120&max_execution_time=0&distributed_foreground_insert=1" --data-binary "$1"); then
     echo "query failed: ${1:0:160}…" >&2
     echo "${out:0:600}" >&2
     exit 1
@@ -95,26 +96,32 @@ if [ "$RECREATE" = 1 ]; then
 fi
 
 echo "creating $DB.$TABLE (OpenTelemetry logs schema)"
-# Same columns, codecs and skip indexes as the OTel Collector ClickHouse
-# exporter's otel_logs table.
+# Same columns and skip indexes as the OTel Collector ClickHouse exporter's
+# otel_logs table, with tighter compression (about 30% smaller on disk):
+#   - Body and the attribute maps, the bulk of the data: ZSTD(9) instead of ZSTD(1)
+#   - TimestampTime: Delta + ZSTD (sorted, so it shrinks ~5x; it had no codec)
+#   - small integers: T64 + ZSTD
+#   - ScopeName: LowCardinality (a few dozen distinct loggers)
+# TraceId and SpanId are random hex and stay at ZSTD(1): higher levels don't help.
+# The column types the exporter writes are unchanged, so it can still insert here.
 sql "CREATE TABLE IF NOT EXISTS $DB.$TABLE $ON
 (
     Timestamp DateTime64(9) CODEC(Delta(8), ZSTD(1)),
-    TimestampTime DateTime DEFAULT toDateTime(Timestamp),
+    TimestampTime DateTime DEFAULT toDateTime(Timestamp) CODEC(Delta(4), ZSTD(1)),
     TraceId String CODEC(ZSTD(1)),
     SpanId String CODEC(ZSTD(1)),
-    TraceFlags UInt8,
+    TraceFlags UInt8 CODEC(T64, ZSTD(1)),
     SeverityText LowCardinality(String) CODEC(ZSTD(1)),
-    SeverityNumber UInt8,
+    SeverityNumber UInt8 CODEC(T64, ZSTD(1)),
     ServiceName LowCardinality(String) CODEC(ZSTD(1)),
-    Body String CODEC(ZSTD(1)),
+    Body String CODEC(ZSTD(9)),
     ResourceSchemaUrl LowCardinality(String) CODEC(ZSTD(1)),
-    ResourceAttributes Map(LowCardinality(String), String) CODEC(ZSTD(1)),
+    ResourceAttributes Map(LowCardinality(String), String) CODEC(ZSTD(9)),
     ScopeSchemaUrl LowCardinality(String) CODEC(ZSTD(1)),
-    ScopeName String CODEC(ZSTD(1)),
+    ScopeName LowCardinality(String) CODEC(ZSTD(1)),
     ScopeVersion LowCardinality(String) CODEC(ZSTD(1)),
     ScopeAttributes Map(LowCardinality(String), String) CODEC(ZSTD(1)),
-    LogAttributes Map(LowCardinality(String), String) CODEC(ZSTD(1)),
+    LogAttributes Map(LowCardinality(String), String) CODEC(ZSTD(9)),
     INDEX idx_trace_id TraceId TYPE bloom_filter(0.001) GRANULARITY 1,
     INDEX idx_res_attr_key mapKeys(ResourceAttributes) TYPE bloom_filter(0.01) GRANULARITY 1,
     INDEX idx_res_attr_value mapValues(ResourceAttributes) TYPE bloom_filter(0.01) GRANULARITY 1,
@@ -132,9 +139,11 @@ TTL TimestampTime + toIntervalDay($TTL_DAYS)
 SETTINGS index_granularity = 8192, ttl_only_drop_parts = 1" >/dev/null
 
 if [ -n "$CLUSTER" ]; then
+  # Rows of one trace stay on one shard; rows without a trace (~30%) are spread
+  # at random, so they don't all land on the shard that cityHash64('') picks.
   echo "creating $TARGET (Distributed over cluster $CLUSTER, sharded by TraceId)"
   sql "CREATE TABLE IF NOT EXISTS $TARGET $ON AS $DB.$TABLE
-ENGINE = Distributed('$CLUSTER', '$DB', '$TABLE', cityHash64(TraceId))" >/dev/null
+ENGINE = Distributed('$CLUSTER', '$DB', '$TABLE', if(TraceId = '', rand(), cityHash64(TraceId)))" >/dev/null
 fi
 
 [ "$ROWS" -gt 0 ] || { echo "no rows requested, done"; exit 0; }

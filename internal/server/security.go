@@ -14,6 +14,7 @@ import (
 
 	"clickview/internal/config"
 	"clickview/internal/sqlguard"
+	"clickview/internal/tenant"
 )
 
 // ---- users and roles ----
@@ -134,6 +135,7 @@ func (s *Server) auth(next http.Handler) http.Handler {
 			if ok {
 				lim.fail(ip)
 				slog.Warn("login failed", "user", name, "remote", ip)
+				s.tenant.Record(tenant.Event{User: name, Remote: ip, Action: "login.failed", Target: r.URL.Path, Outcome: "refused"})
 			}
 			w.Header().Set("WWW-Authenticate", `Basic realm="clickview", charset="UTF-8"`)
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
@@ -201,8 +203,10 @@ func (s *Server) guard(next http.Handler) http.Handler {
 			h.Set("Cache-Control", "no-store")
 		}
 
-		// DNS rebinding: only answer to host names we expect.
-		if allowed != nil {
+		// DNS rebinding: only answer to host names we expect. /healthz is
+		// exempt: load balancers and kubelet probes call it by IP address,
+		// and it returns nothing but "ok".
+		if allowed != nil && r.URL.Path != "/healthz" {
 			host := r.Host
 			if hh, _, err := net.SplitHostPort(host); err == nil {
 				host = hh

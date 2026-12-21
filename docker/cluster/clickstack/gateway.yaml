@@ -1,0 +1,56 @@
+# OTLP gateway in front of the per-shard ClickStack collectors. Each collector
+# writes only to its own node's local tables; this spreads batches across them.
+# Clients' "authorization" header (the HyperDX ingestion key) is passed through.
+extensions:
+  health_check:
+    endpoint: 0.0.0.0:13133
+  headers_setter:
+    headers:
+      - key: authorization
+        from_context: authorization
+
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+        include_metadata: true
+      http:
+        endpoint: 0.0.0.0:4318
+        include_metadata: true
+
+processors:
+  batch:
+    metadata_keys: [authorization]
+
+exporters:
+  # Spans and their logs stay together on one shard; metrics spread per stream.
+  loadbalancing/traceid:
+    routing_key: traceID
+    protocol: &otlp
+      otlp:
+        tls: { insecure: true }
+        auth: { authenticator: headers_setter }
+    resolver: &backends
+      static:
+        hostnames: [clickstack-otel-1:4317, clickstack-otel-2:4317]
+  loadbalancing/streamid:
+    routing_key: streamID
+    protocol: *otlp
+    resolver: *backends
+
+service:
+  extensions: [health_check, headers_setter]
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [loadbalancing/traceid]
+    logs:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [loadbalancing/traceid]
+    metrics:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [loadbalancing/streamid]

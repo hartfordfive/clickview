@@ -132,13 +132,15 @@ const oneLine = (sql, n = 160) => { const s = String(sql || "").replace(/\s+/g, 
 
 // ---------------------------------------------------------------- preferences (localStorage)
 //
-// Everything clickview remembers lives in this browser's localStorage under
-// keys starting with "clickview.":
+// Everything clickview remembers is read and written in localStorage under
+// keys starting with "clickview.". prefsync.js keeps these keys on the server
+// for the signed-in user (the storage: backend), so they follow the user to
+// any browser; localStorage is the working copy:
 //
 //   clickview.prefs                    page choices: filters, checkboxes, ranges, limits, refresh…
 //   clickview.consoleTabs              SQL console tabs
 //   clickview.history                  SQL console history (last 40)
-//   clickview.rf.<cluster>.<db>.<t>    runtime fields of a table (Explore)
+//   clickview.rf.<cluster>.<db>.<t>    dynamic fields of a table (Explore)
 //   clickview.cols.<cluster>.<db>.<t>  columns shown for a table (Explore)
 //   clickview.explore.<cluster>        last table opened in Explore
 //   clickview.time.<cluster>.<db>.<t>  time field chosen for a table (Explore; "" = none)
@@ -218,7 +220,7 @@ const PREF_SCHEMA = [
   { re: /^clickview\.prefs$/, ok: (v) => v && typeof v === "object" && !Array.isArray(v) && Object.values(v).every((x) => ["string", "number", "boolean"].includes(typeof x) || x === null || (typeof x === "object" && JSON.stringify(x).length < 2000)), what: "page preferences" },
   { re: /^clickview\.consoleTabs$/, ok: (v) => v && Array.isArray(v.tabs) && v.tabs.length <= MAX_TABS && v.tabs.every((t) => typeof t.id === "string" && typeof t.name === "string" && typeof t.sql === "string"), what: "SQL console tabs" },
   { re: /^clickview\.history$/, ok: (v) => Array.isArray(v) && v.length <= 100 && v.every((x) => typeof x === "string"), what: "SQL console history" },
-  { re: /^clickview\.rf\.[^.]+\.[^.]+\..+$/, ok: (v) => Array.isArray(v) && v.length <= 200 && v.every((f) => ident_(f.name) && typeof f.expr === "string" && f.expr.length < 5000 && (f.type ?? "") in RF_TYPES), what: "runtime fields" },
+  { re: /^clickview\.rf\.[^.]+\.[^.]+\..+$/, ok: (v) => Array.isArray(v) && v.length <= 200 && v.every((f) => ident_(f.name) && typeof f.expr === "string" && f.expr.length < 5000 && (f.type ?? "") in RF_TYPES), what: "dynamic fields" },
   { re: /^clickview\.cols\.[^.]+\.[^.]+\..+$/, ok: (v) => Array.isArray(v) && v.every((x) => typeof x === "string"), what: "Explore columns" },
   { re: /^clickview\.explore\.[^.]+$/, ok: (v) => typeof v === "string" && v.length < 600, what: "last Explore table" },
   { re: /^clickview\.time\.[^.]+\.[^.]+\..+$/, ok: (v) => typeof v === "string" && v.length < 300, what: "Explore time fields" },
@@ -309,8 +311,11 @@ function showSettings() {
   const sum = settingsSummary();
   const rows = Object.entries(sum).map(([k, n]) => `<tr><td>${esc(k)}</td><td class="num">${fmtNum(n)}</td></tr>`).join("") || `<tr><td colspan="2" class="muted">Nothing saved yet.</td></tr>`;
   modal({ title: "Settings & backup", wide: false, body: `
-    <p>clickview remembers your choices in <b>this browser</b> (localStorage): filters and checkboxes on every page, time ranges and row limits,
-      auto-refresh intervals, SQL console tabs and history, and the runtime fields and columns of Explore.</p>
+    <p>clickview remembers your choices: filters and checkboxes on every page, time ranges and row limits,
+      auto-refresh intervals, SQL console tabs and history, and the dynamic fields and columns of Explore.
+      ${window.clickviewPrefs
+        ? `They are saved on the clickview server for <b>${esc(window.clickviewPrefs.user)}</b> (${esc(window.clickviewPrefs.storage)} storage), so they follow you to any browser.`
+        : `The server could not be reached, so for now they are kept in <b>this browser</b> only.`}</p>
     <table class="feat"><thead><tr><th>Saved here</th><th class="num">Items</th></tr></thead><tbody>${rows}</tbody></table>
     <h4>Export</h4>
     <p class="small">Downloads a JSON file you can keep as a backup or load in another browser. It <b>never contains credentials</b>:
@@ -325,8 +330,8 @@ function showSettings() {
       <button id="imp-go" disabled>Import</button></div>
     <div id="imp-out"></div>`,
     buttons: [{ label: "Reset all…", cls: "danger", onClick: async () => {
-      if (!(await confirmDialog("Reset clickview settings", "<p>Forget every saved preference, console tab, history entry and runtime field in this browser? Export first if you may want them back.</p>", "Reset"))) return false;
-      clearSettings(); location.reload();
+      if (!(await confirmDialog("Reset clickview settings", "<p>Forget every saved preference, console tab, history entry and dynamic field (here and on the server)? Export first if you may want them back.</p>", "Reset"))) return false;
+      clearSettings(); await window.clickviewPrefs?.flush(); location.reload();
     } }, { label: "⤓ Export", cls: "primary", onClick: () => { exportSettings(); return false; } }, { label: "Close" }] });
   let parsed = null;
   $("#imp-file").onchange = async (e) => {
@@ -354,7 +359,7 @@ function showSettings() {
     }
     prefs.reload();
     toast(`Imported ${parsed.ok.length} entries; reloading`);
-    setTimeout(() => location.reload(), 600);
+    Promise.resolve(window.clickviewPrefs?.flush()).finally(() => setTimeout(() => location.reload(), 600));
   };
 }
 
@@ -1899,7 +1904,7 @@ async function renderConsole(el) {
     <div class="result-meta" id="c-meta"></div>
     <div id="c-out"></div>
     <div class="history"><div class="muted small" style="cursor:default">History (click to load into this tab)</div><div id="c-hist"></div></div>
-    <p class="muted small">Double-click a tab to rename it. Tabs are saved in this browser. <code>{cluster}</code> is replaced by the remote cluster name (${esc(state.topo?.cluster || "none")}).</p>
+    <p class="muted small">Double-click a tab to rename it. Tabs are saved with your preferences. <code>{cluster}</code> is replaced by the remote cluster name (${esc(state.topo?.cluster || "none")}).</p>
     ${state.cluster?.read_only ? `<p class="muted small">This cluster is read-only: only SELECT, SHOW, DESCRIBE, EXPLAIN and EXISTS are allowed.</p>`
       : role() !== "admin" ? `<p class="muted small">Your role (${esc(role())}) allows read statements${role() === "operator" ? " plus KILL QUERY / MUTATION, SYSTEM FLUSH LOGS, SYSTEM DROP … CACHE, SYSTEM SYNC / RESTART REPLICA, SYSTEM START … and CHECK TABLE" : ""}.</p>` : ""}`;
 
@@ -2531,10 +2536,10 @@ async function ttlTab(db, t) {
   return h;
 }
 
-// ---------------------------------------------------------------- explore + runtime fields
+// ---------------------------------------------------------------- explore + dynamic fields
 //
-// Browse a table's rows, like Kibana Discover. "Runtime fields" are named
-// ClickHouse expressions kept in this browser (localStorage), never on the
+// Browse a table's rows, like Kibana Discover. "Dynamic fields" are named
+// ClickHouse expressions kept with the user's preferences, never on the
 // server: they are added to the generated SELECT as `expr AS name`, so they
 // can be shown, filtered on (WHERE can use the alias) and grouped by.
 //
@@ -2564,7 +2569,7 @@ const RF_TEMPLATES = {
   custom: { label: "Custom expression", param: "", def: "", build: () => "" },
 };
 
-const exploreUI = persisted("explore", { range: "24h", where: "", limit: 100 });
+const exploreUI = persisted("explore", { range: "24h", where: "", limit: 100, histExact: false });
 const EX_RANGES = { "15m": "15 MINUTE", "1h": "1 HOUR", "24h": "24 HOUR", "7d": "7 DAY", "30d": "30 DAY", all: "" };
 
 async function renderExplore(el, query) {
@@ -2573,39 +2578,43 @@ async function renderExplore(el, query) {
     AND (engine LIKE '%MergeTree%' OR engine IN ('Distributed', 'Memory', 'Log', 'TinyLog', 'StripeLog') OR engine LIKE '%View') ORDER BY database, name`);
   const names = tables.map((t) => `${t.database}.${t.name}`);
   const initial = query.get("table") || localStorage.getItem(`clickview.explore.${state.cluster.name}`) || names.find((n) => /otel_logs$/.test(n)) || names[0] || "";
-  el.innerHTML = pageHead("Explore", `<span class="badge" title="Runtime fields live in this browser only: nothing is changed on the server">runtime fields: browser only</span>`) + `
+  el.innerHTML = pageHead("Explore", `<span class="badge" title="Dynamic fields are saved with your preferences: nothing is changed in ClickHouse">dynamic fields: no table changes</span><button class="sm" id="ex-debug" title="Show the SQL this search sends to ClickHouse, without running it">Debug query</button>`) + `
     <div class="toolbar">
       <input type="text" id="ex-table" list="ex-list" value="${esc(initial)}" placeholder="database.table" style="min-width:260px">
       <datalist id="ex-list">${names.map((n) => `<option value="${esc(n)}">`).join("")}</datalist>
       <label class="check" title="Time field used by the time range, the histogram and the sort">🕑 <select id="ex-time" style="max-width:190px"></select></label>
       <select id="ex-range" title="Time range on the table's time column">${Object.keys(EX_RANGES).map((r) => `<option value="${r}" ${r === ui.range ? "selected" : ""}>${r === "all" ? "all time" : "last " + r}</option>`).join("")}</select>
-      <input type="search" id="ex-where" value="${esc(ui.where)}" placeholder="WHERE …  e.g. SeverityText = 'ERROR' AND latency_ms > 200 (runtime fields allowed)" style="flex:1;min-width:320px;font-family:var(--mono)">
+      <input type="search" id="ex-where" value="${esc(ui.where)}" placeholder="WHERE …  e.g. SeverityText = 'ERROR' AND latency_ms > 200 (dynamic fields allowed)" style="flex:1;min-width:320px;font-family:var(--mono)">
       <label class="check" title="Rows to show (up to 5,000)">rows <select id="ex-limit">${[50, 100, 250, 500, 1000, 2000, 5000].map((n) => `<option ${n === ui.limit ? "selected" : ""}>${n}</option>`).join("")}</select></label>
       <button class="primary" id="ex-go">Search</button>
+      <span id="ex-tenant" style="display:contents"></span>
     </div>
     <div class="explore">
-      <div class="panel ex-fields"><div class="ex-fields-head"><h2 style="margin:0">Fields</h2><button class="sm primary" id="ex-add">+ Runtime field</button></div><div id="ex-fields"></div></div>
+      <div class="panel ex-fields"><div class="ex-fields-head"><h2 style="margin:0">Fields</h2><button class="sm primary" id="ex-add">+ Dynamic field</button></div><div id="ex-fields"></div></div>
       <div style="min-width:0">
-        <div class="panel" id="ex-hist-panel" style="padding:10px 14px"><div class="muted small" id="ex-meta"></div><div class="spark" id="ex-hist" style="height:56px"></div><div class="muted small" id="ex-hist-axis" style="display:flex;justify-content:space-between"></div></div>
+        <div class="panel" id="ex-hist-panel" style="padding:10px 14px"><div class="muted small" id="ex-meta"></div>
+          <div class="ex-hist"><div class="ex-hist-y" id="ex-hist-y"></div>
+            <div class="ex-hist-plot" id="ex-hist-plot"><div class="ex-hist-grid" id="ex-hist-grid"></div><div class="spark" id="ex-hist"></div><div class="ex-hist-tip" id="ex-hist-tip" hidden></div></div></div>
+          <div class="muted small ex-hist-axis" id="ex-hist-axis"></div></div>
         <div id="ex-results"></div>
         <details class="small" style="margin-top:8px"><summary class="muted">Generated SQL</summary><div class="panel" id="ex-sql"></div></details>
       </div>
     </div>`;
 
-  let db = "", t = "", cols = [], timeCol = null, rf = [], shown = new Set();
+  let db = "", t = "", cols = [], timeCol = null, rf = [], shown = new Set(), histMeta = null;
   const isTime = (ty) => /^(Nullable\()?(DateTime|DateTime64|Date|Date32)\b/.test(ty);
   const timeCond = () => (timeCol && EX_RANGES[ui.range] ? `${ident(timeCol)} >= now() - INTERVAL ${EX_RANGES[ui.range]}` : "");
   const whereSQL = (extra = "") => [timeCond(), ui.where ? `(${ui.where})` : "", extra].filter(Boolean).join(" AND ") || "1";
   const rfSelect = (list = rf) => list.map((f) => `${castExpr(f.expr, f.type)} AS ${ident(f.name)}`);
-  // ClickHouse allows aliases in WHERE, so every runtime field is defined in
+  // ClickHouse allows aliases in WHERE, so every dynamic field is defined in
   // every query (unused ones cost nothing) and the WHERE box can use them.
 
 
-  // ---- time field: any Date/DateTime column, or a runtime field typed DateTime.
+  // ---- time field: any Date/DateTime column, or a dynamic field typed DateTime.
   const timeKey = () => `clickview.time.${state.cluster.name}.${db}.${t}`;
   const timeChoices = () => [
     ...cols.filter((c) => isTime(c.type)).map((c) => ({ name: c.name, type: c.type, sk: c.sk })),
-    ...rf.filter((f) => f.type === "DateTime").map((f) => ({ name: f.name, type: "DateTime (runtime field)", runtime: true })),
+    ...rf.filter((f) => f.type === "DateTime").map((f) => ({ name: f.name, type: "DateTime (dynamic field)", dynamic: true })),
   ];
   // Saved choice for this table, else the time column of the sorting key,
   // else a usual name (Timestamp, event_time, ts…), else the first one; "" = none.
@@ -2615,26 +2624,26 @@ async function renderExplore(el, query) {
     if (saved === "") return null;
     if (saved && ch.some((c) => c.name === saved)) return saved;
     const usual = /^(timestamp|event_time|eventtime|time|ts|datetime|date|event_date|created_at|created|log_time)$/i;
-    return (ch.find((c) => c.sk && !c.runtime) || ch.find((c) => usual.test(c.name)) || ch[0])?.name || null;
+    return (ch.find((c) => c.sk && !c.dynamic) || ch.find((c) => usual.test(c.name)) || ch[0])?.name || null;
   };
   const drawTimePicker = () => {
     const ch = timeChoices();
     $("#ex-time").innerHTML = ch.map((c) => `<option value="${esc(c.name)}" ${c.name === timeCol ? "selected" : ""}>${esc(c.name)} · ${esc(c.type)}</option>`).join("") +
       `<option value="" ${timeCol ? "" : "selected"}>no time field</option>`;
     $("#ex-time").disabled = !ch.length;
-    $("#ex-time").title = ch.length ? "Time field used by the time range, the histogram and the sort" : "This table has no Date/DateTime column (a runtime field typed DateTime also works)";
+    $("#ex-time").title = ch.length ? "Time field used by the time range, the histogram and the sort" : "This table has no Date/DateTime column (a dynamic field typed DateTime also works)";
     $("#ex-range").disabled = !timeCol;
     $("#ex-range").title = timeCol ? `Time range on ${timeCol}` : "No time field: the time range does not apply";
   };
 
   const drawFields = () => {
-    const item = (name, type, runtime) => `<div class="ex-field">
+    const item = (name, type, dynamic) => `<div class="ex-field">
       <label class="check" title="${esc(type)}"><input type="checkbox" data-show="${esc(name)}" ${shown.has(name) ? "checked" : ""}>
         <span class="mono ex-fname">${esc(name)}</span></label>
-      <span class="ex-factions">${runtime ? `<span class="badge" title="${esc(runtime.expr)}">runtime</span><button class="icon" data-rfedit="${esc(name)}" title="Edit">✎</button>` : ""}
+      <span class="ex-factions">${dynamic ? `<span class="badge" title="${esc(dynamic.expr)}">dynamic</span><button class="icon" data-rfedit="${esc(name)}" title="Edit">✎</button>` : ""}
         <button class="icon" data-top="${esc(name)}" title="Top values / stats">▤</button></span>
-      <div class="sub">${runtime ? esc(RF_TYPES[runtime.type] === "as is" ? "expression" : RF_TYPES[runtime.type]) : typePill(type)}</div></div>`;
-    $("#ex-fields").innerHTML = (rf.length ? `<div class="nav-sep" style="margin-left:0">Runtime fields</div>` + rf.map((f) => item(f.name, f.type, f)).join("") : `<p class="muted small">No runtime fields yet. Add one to pull a value out of a column at query time: a number out of a log line, a JSON key, a map entry…</p>`) +
+      <div class="sub">${dynamic ? esc(RF_TYPES[dynamic.type] === "as is" ? "expression" : RF_TYPES[dynamic.type]) : typePill(type)}</div></div>`;
+    $("#ex-fields").innerHTML = (rf.length ? `<div class="nav-sep" style="margin-left:0">Dynamic fields</div>` + rf.map((f) => item(f.name, f.type, f)).join("") : `<p class="muted small">No dynamic fields yet. Add one to pull a value out of a column at query time: a number out of a log line, a JSON key, a map entry…</p>`) +
       `<div class="nav-sep" style="margin-left:0">Columns</div>` + cols.map((c) => item(c.name, c.type)).join("");
     $$("[data-show]").forEach((c) => (c.onchange = () => { c.checked ? shown.add(c.dataset.show) : shown.delete(c.dataset.show); localStorage.setItem(colsKey(db, t), JSON.stringify([...shown])); search(); }));
     $$("[data-rfedit]").forEach((b) => (b.onclick = () => editField(rf.find((f) => f.name === b.dataset.rfedit))));
@@ -2647,10 +2656,11 @@ async function renderExplore(el, query) {
     if (!db || !t) return;
     localStorage.setItem(`clickview.explore.${state.cluster.name}`, v);
     history.replaceState(null, "", `#/${encodeURIComponent(state.cluster.name)}/explore?table=${encodeURIComponent(v)}`);
-    cols = await sql(`SELECT name, type, is_in_sorting_key AS sk FROM system.columns WHERE database = ${lit(db)} AND table = ${lit(t)} ORDER BY position`);
+    cols = await sql(`SELECT name, type, is_in_sorting_key AS sk, is_in_primary_key AS pk FROM system.columns WHERE database = ${lit(db)} AND table = ${lit(t)} ORDER BY position`);
     if (!cols.length) { $("#ex-results").innerHTML = `<div class="err-box">No table ${esc(v)} on the connected node.</div>`; return; }
+    await loadHistMeta();
     rf = loadRF(db, t);
-    // The WHERE box is remembered per table: it often uses that table's runtime fields.
+    // The WHERE box is remembered per table: it often uses that table's dynamic fields.
     $("#ex-where").value = prefs.get(`explore.where:${state.cluster.name}.${db}.${t}`, "");
     timeCol = pickTime();
     drawTimePicker();
@@ -2666,15 +2676,22 @@ async function renderExplore(el, query) {
     await search();
   };
 
-  const search = async () => {
-    Object.assign(ui, { range: $("#ex-range").value, where: $("#ex-where").value.trim(), limit: Number($("#ex-limit").value) });
-    if (db) prefs.set(`explore.where:${state.cluster.name}.${db}.${t}`, ui.where);
-    if (!db) return;
+  // readForm takes the toolbar's current values (range, WHERE, rows).
+  const readForm = () => Object.assign(ui, { range: $("#ex-range").value, where: $("#ex-where").value.trim(), limit: Number($("#ex-limit").value) });
+  // rowsQuery is the SELECT that fetches the rows shown in the table.
+  const rowsQuery = () => {
     const known = new Set([...cols.map((c) => c.name), ...rf.map((f) => f.name)]);
     const visible = [...shown].filter((n) => known.has(n));
     const select = [...visible.filter((n) => !rf.some((f) => f.name === n)).map(ident), ...rfSelect()].join(",\n  ") || "*";
     const order = timeCol ? `\nORDER BY ${ident(timeCol)} DESC` : "";
-    const q = `SELECT\n  ${select}\nFROM ${fq(db, t)}\nWHERE ${whereSQL()}${order}\nLIMIT ${ui.limit}`;
+    return { q: `SELECT\n  ${select}\nFROM ${fq(db, t)}\nWHERE ${whereSQL()}${order}\nLIMIT ${ui.limit}`, visible };
+  };
+
+  const search = async () => {
+    readForm();
+    if (db) prefs.set(`explore.where:${state.cluster.name}.${db}.${t}`, ui.where);
+    if (!db) return;
+    const { q, visible } = rowsQuery();
     $("#ex-sql").innerHTML = sqlHTML(q) + `<div style="margin-top:8px"><button class="sm" id="ex-console">Open in console</button></div>`;
     $("#ex-console").onclick = () => openInConsole(q);
     $("#ex-results").innerHTML = `<div class="loading">Searching…</div>`;
@@ -2684,7 +2701,7 @@ async function renderExplore(el, query) {
       const d = r.data;
       const rows = d.data;
       $("#ex-meta").textContent = `${fmtNum(rows.length)} rows shown${d.rows_before_limit_at_least ? ` of ≥ ${fmtNum(d.rows_before_limit_at_least)} matching` : ""} · read ${fmtQty(d.statistics?.rows_read)} rows (${fmtBytes(d.statistics?.bytes_read)}) in ${fmtDurMs((d.statistics?.elapsed || 0) * 1000)}`;
-      // Time column first, then the runtime fields (what you are exploring), then the other columns.
+      // Time column first, then the dynamic fields (what you are exploring), then the other columns.
       const plainCols = visible.filter((n) => !rf.some((f) => f.name === n));
       const order2 = [...plainCols.filter((n) => n === timeCol), ...rf.map((f) => f.name).filter((n) => shown.has(n)), ...plainCols.filter((n) => n !== timeCol)];
       const meta = Object.fromEntries(d.meta.map((m) => [m.name, m.type]));
@@ -2703,41 +2720,218 @@ async function renderExplore(el, query) {
     }
   };
 
-  // Rows over time for the current filter (runtime fields allowed in it).
-  const histogram = async () => {
-    // A subquery defines the runtime fields so the WHERE box can use them.
-    const from = `(SELECT ${[rf.some((f) => f.name === timeCol) ? "" : ident(timeCol), ...rfSelect()].filter(Boolean).join(", ")} FROM ${fq(db, t)} WHERE ${whereSQL()})`;
-    const span = EX_RANGES[ui.range] ? ui.range : "all";
-    let step = { "15m": 30, "1h": 60, "24h": 1800, "7d": 3 * 3600, "30d": 12 * 3600 }[span], first = null, last = null;
-    if (span === "all") {
-      // All time: about 200 bars between the oldest and newest row, in whole minutes/hours/days.
-      const [mm] = await sql(`SELECT toUInt32(min(toDateTime(${ident(timeCol)}))) AS a, toUInt32(max(toDateTime(${ident(timeCol)}))) AS z FROM ${from}`);
-      first = mm?.a; last = mm?.z;
-      const raw = Math.max(60, Math.ceil(((last || 0) - (first || 0)) / 200));
-      step = [60, 300, 900, 1800, 3600, 3 * 3600, 6 * 3600, 12 * 3600, 86400, 7 * 86400, 30 * 86400].find((x) => x >= raw) || 30 * 86400;
-    }
-    const q2 = `SELECT toUInt32(toStartOfInterval(toDateTime(${ident(timeCol)}), INTERVAL ${step} SECOND)) AS b, count() AS c FROM ${from} GROUP BY b ORDER BY b`;
-    return { step, rows: await sql(q2), span, first, last };
+  // ---- histogram
+  // Rows over time for the current filter (dynamic fields allowed in it).
+  // A subquery defines the dynamic fields so the WHERE box can use them.
+  // With sample, it reads a sample of the table (SAMPLE n needs a sampling
+  // key) and carries each row's _sample_factor so the counts can be scaled up.
+  const SAMPLE_ROWS = 2000000;
+  const histFrom = (sample = false) => `(SELECT ${[rf.some((f) => f.name === timeCol) ? "" : ident(timeCol), sample ? "_sample_factor AS _sf" : "", ...rfSelect()].filter(Boolean).join(", ")} FROM ${fq(db, t)}${sample ? ` SAMPLE ${SAMPLE_ROWS}` : ""} WHERE ${whereSQL()})`;
+  const histQuery = (from, step, sample = false) => `SELECT toUInt32(toStartOfInterval(toDateTime(${ident(timeCol)}), INTERVAL ${step} SECOND)) AS b, ${sample ? "sum(_sf) AS c, max(_sf) AS f" : "count() AS c"} FROM ${from} GROUP BY b ORDER BY b`;
+  const histSpanQuery = (from) => `SELECT toUInt32(min(toDateTime(${ident(timeCol)}))) AS a, toUInt32(max(toDateTime(${ident(timeCol)}))) AS z FROM ${from}`;
+  const HIST_STEPS = { "15m": 30, "1h": 60, "24h": 1800, "7d": 3 * 3600, "30d": 12 * 3600 };
+  // All time: about 200 bars between the oldest and newest row, in whole minutes/hours/days.
+  const spanStep = (first, last) => {
+    const raw = Math.max(60, Math.ceil(((last || 0) - (first || 0)) / 200));
+    return [60, 300, 900, 1800, 3600, 3 * 3600, 6 * 3600, 12 * 3600, 86400, 7 * 86400, 30 * 86400].find((x) => x >= raw) || 30 * 86400;
   };
-  const drawHist = ({ step, rows, span, last }) => {
+  // Start of the time range in epoch seconds, as SQL (0 for all time).
+  const histLo = (span) => (span === "all" ? "0" : `toInt64(toUInt32(now() - INTERVAL ${EX_RANGES[span]}))`);
+  // Under this many rows an exact count is quick, and an estimate made from
+  // a few granules would be coarse: count exactly instead.
+  const HIST_EXACT_UNDER = 2000000;
+
+  // Estimates. A MergeTree table (or a Distributed table over one) whose
+  // primary key holds the time field can be counted from its primary index:
+  // mergeTreeIndex() lists every granule (about 8,192 rows) with its row count
+  // and the key values of its first row, without reading any column data.
+  // Each granule's rows are spread evenly between its first time and the
+  // next granule's, so the cost depends on the number of granules, not on
+  // the time range. A table with a sampling key can be sampled instead,
+  // which also works with a WHERE filter.
+  const loadHistMeta = async () => {
+    histMeta = { granules: null, sample: false };
+    const [tm] = await sqlSafe(`SELECT engine, engine_full, sampling_key FROM system.tables WHERE database = ${lit(db)} AND name = ${lit(t)}`);
+    if (!tm) return;
+    if (/MergeTree$/.test(tm.engine)) {
+      histMeta.granules = { db, table: t, cluster: null, pk: new Set(cols.filter((c) => Number(c.pk)).map((c) => c.name)) };
+      histMeta.sample = !!tm.sampling_key;
+    } else if (tm.engine === "Distributed") {
+      // Distributed('cluster', 'db', 'local_table'[, sharding_key]): read each shard's index.
+      const m = /^Distributed\(\s*'?([^',\s]+)'?\s*,\s*'?([^',\s]+)'?\s*,\s*'?([^',)\s]+)'?/.exec(tm.engine_full || "");
+      if (!m) return;
+      const [, cl, ldb, lt] = m;
+      const pk = await sqlSafe(`SELECT DISTINCT name FROM cluster(${lit(cl)}, system.columns) WHERE database = ${lit(ldb)} AND table = ${lit(lt)} AND is_in_primary_key`);
+      if (pk.length) histMeta.granules = { db: ldb, table: lt, cluster: cl, pk: new Set(pk.map((x) => x.name)) };
+    }
+  };
+  const granulesOK = () => !ui.histExact && !ui.where && !!histMeta?.granules && !histMeta.noGranules &&
+    histMeta.granules.pk.has(timeCol) && !rf.some((f) => f.name === timeCol);
+  const sampleOK = () => !ui.histExact && !!histMeta?.sample && !histMeta.noSample && !rf.some((f) => f.name === timeCol);
+  // One row per granule: r rows, starting at t0, the next granule of the same
+  // part starting at t1 (the last "final" mark holds the part's last row).
+  // On a Distributed table the window runs on each shard, inside view().
+  const granuleSrc = () => {
+    const g = histMeta.granules, tc = ident(timeCol);
+    const inner = `SELECT rows_in_granule AS r, toInt64(toUInt32(toDateTime(${tc}))) AS t0,
+      toInt64(toUInt32(toDateTime(leadInFrame(${tc}) OVER (PARTITION BY part_name ORDER BY mark_number ROWS BETWEEN CURRENT ROW AND 1 FOLLOWING)))) AS t1
+    FROM mergeTreeIndex(${lit(g.db)}, ${lit(g.table)})`;
+    return g.cluster ? `cluster(${lit(g.cluster)}, view(${inner}))` : `(${inner})`;
+  };
+  const granuleSpanQuery = () => `SELECT min(t0) AS a, max(t0) AS z FROM ${granuleSrc()}`;
+  // A granule whose next start is earlier (the time field is not the first
+  // key column and the granule crosses into the next key value) or very far
+  // away is counted at its own start time.
+  const granuleQuery = (step, lo) => `SELECT toUInt32(b) AS b, round(sum(w)) AS c FROM (
+  SELECT greatest(t0, ${lo}) AS s, arrayJoin(range(intDiv(s, ${step}) * ${step}, te + 1, ${step})) AS b,
+    if(te = t0, toFloat64(r), r * greatest(0, least(te, b + ${step}) - greatest(s, b)) / (te - t0)) AS w
+  FROM (SELECT r, t0, if(t1 >= t0 AND t1 - t0 <= ${typeof step === "number" ? 400 * step : `400 * ${step}`}, t1, t0) AS te FROM ${granuleSrc()} WHERE r > 0)
+  WHERE te >= ${lo} AND (te > t0 OR t0 >= ${lo})
+)
+GROUP BY b ORDER BY b`;
+
+  // histogram returns the buckets and how they were counted: "granules"
+  // (estimated from the primary index), "sample" (estimated from a sample)
+  // or "exact".
+  const histogram = async () => {
+    const span = EX_RANGES[ui.range] ? ui.range : "all";
+    if (granulesOK()) {
+      try {
+        let step = HIST_STEPS[span], first = null, last = null;
+        if (span === "all") {
+          const [mm] = await sql(granuleSpanQuery());
+          first = Number(mm?.a) || 0; last = Number(mm?.z) || 0;
+          step = spanStep(first, last);
+        }
+        const rows = await sql(granuleQuery(step, histLo(span)));
+        const total = rows.reduce((n, r) => n + Number(r.c), 0);
+        if (total >= HIST_EXACT_UNDER) return { step, rows, span, first, last, how: "granules" };
+      } catch (_) {
+        // mergeTreeIndex() is missing (ClickHouse before 24.4) or not allowed: count exactly.
+        histMeta.noGranules = true;
+      }
+    }
+    const exact = async (sample) => {
+      const from = histFrom(sample);
+      let step = HIST_STEPS[span], first = null, last = null;
+      if (span === "all") {
+        const [mm] = await sql(histSpanQuery(from));
+        first = mm?.a; last = mm?.z;
+        step = spanStep(first, last);
+      }
+      const rows = await sql(histQuery(from, step, sample));
+      const f = sample ? Math.max(1, ...rows.map((r) => Number(r.f) || 1)) : 1;
+      return { step, rows, span, first, last, how: f > 1 ? "sample" : "exact", factor: f };
+    };
+    if (sampleOK()) {
+      try { return await exact(true); } catch (_) { histMeta.noSample = true; }
+    }
+    return exact(false);
+  };
+
+  // Debug query: the SQL a search with the toolbar's current values would
+  // send to ClickHouse, shown without running anything.
+  const debugQuery = () => {
+    readForm();
+    if (!db) return toast("Pick a table first", true);
+    const { q } = rowsQuery();
+    const block = (label, text) => `<h3 style="margin:14px 0 6px">${label}</h3><div class="panel">${sqlHTML(text)}</div>`;
+    let body = block("Rows", q);
+    if (timeCol) {
+      const span = EX_RANGES[ui.range] ? ui.range : "all";
+      const step = span === "all" ? "<step>" : HIST_STEPS[span];
+      const all = span === "all" ? " (the step is picked from the span, about 200 bars)" : "";
+      if (granulesOK()) {
+        body += `<p class="muted small" style="margin:14px 0 0">The histogram is estimated from the primary index: <code>mergeTreeIndex()</code> lists each granule (about 8,192 rows) with its row count and the time of its first row, so no column data is read. When the estimate comes to under ${fmtQty(HIST_EXACT_UNDER)} rows, or the index can't be read, the exact query below runs instead.</p>`;
+        if (span === "all") body += block("Histogram estimate, step 1: time span", granuleSpanQuery());
+        body += block(`Histogram estimate${span === "all" ? ", step 2" : ""}: rows per bucket${all}`, granuleQuery(step, histLo(span)));
+      }
+      const sample = !granulesOK() && sampleOK();
+      if (sample) body += `<p class="muted small" style="margin:14px 0 0">The table has a sampling key, so the histogram reads a sample of about ${fmtQty(SAMPLE_ROWS)} rows and weighs each one by <code>_sample_factor</code>.</p>`;
+      const from = histFrom(sample);
+      if (span === "all") body += block(`Histogram${granulesOK() ? " exact fallback" : ""}, step 1: time span`, histSpanQuery(from));
+      body += block(`Histogram${granulesOK() ? " exact fallback" : ""}${span === "all" ? ", step 2" : ""}: rows per bucket${all}`, histQuery(from, step, sample));
+    }
+    body = `<p class="muted small">clickview sends these statements to ClickHouse as they are, with settings on the HTTP request: <code>default_format=JSON</code>, <code>readonly=2</code> and <code>skip_unavailable_shards=1</code>. Nothing here has been run.</p>` + body;
+    modal({ title: `Debug query · ${db}.${t}`, body, wide: true, buttons: [
+      { label: "Copy rows query", onClick: () => { navigator.clipboard?.writeText(q); toast("Query copied"); return false; } },
+      { label: "Open in console", onClick: () => openInConsole(q) },
+      { label: "Close", cls: "primary" },
+    ] });
+  };
+  // "Nice" top of the y scale: 1, 2, 2.5 or 5 times a power of ten.
+  const niceTop = (v) => {
+    if (v <= 1) return 1;
+    const e = 10 ** Math.floor(Math.log10(v)), f = v / e;
+    return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * e;
+  };
+  const fmtBucket = (b, step) => {
+    const a = new Date(b * 1000), z = new Date((b + step) * 1000);
+    const day = (d) => d.toLocaleDateString();
+    if (step >= 86400) return `${day(a)} – ${day(new Date((b + step - 1) * 1000))}`;
+    return `${a.toLocaleString()} – ${day(a) === day(z) ? z.toLocaleTimeString() : z.toLocaleString()}`;
+  };
+  const drawHist = ({ step, rows, span, last, how, factor }) => {
     const secs = { "15m": 900, "1h": 3600, "24h": 86400, "7d": 604800, "30d": 2592000 }[span];
-    const end = span === "all" ? (rows[rows.length - 1]?.b ?? Math.floor((last || Date.now() / 1000) / step) * step) : Math.floor(Date.now() / 1000 / step) * step;
+    rows = rows.map((r) => ({ b: Number(r.b), c: Number(r.c) }));
+    const end = span === "all" ? (rows[rows.length - 1]?.b ?? Math.floor((Number(last) || Date.now() / 1000) / step) * step) : Math.floor(Date.now() / 1000 / step) * step;
     const start = span !== "all" ? end - secs + step : (rows[0]?.b ?? end);
     const by = new Map(rows.map((r) => [r.b, r.c]));
     const n = Math.min(400, Math.max(1, Math.round((end - start) / step) + 1));
     const buckets = [...Array(n)].map((_, i) => ({ b: start + i * step, c: by.get(start + i * step) || 0 }));
-    const peak = Math.max(1, ...buckets.map((x) => x.c));
-    $("#ex-hist").innerHTML = buckets.map((x) => `<i style="height:${(100 * x.c) / peak}%" title="${new Date(x.b * 1000).toLocaleString()}: ${fmtNum(x.c)} rows"></i>`).join("");
-    $("#ex-hist-axis").innerHTML = `<span>${new Date(start * 1000).toLocaleString()}</span><span>rows per ${fmtSec(step)} · peak ${fmtNum(peak)}</span><span>${new Date(end * 1000).toLocaleString()}</span>`;
+    const peak = Math.max(0, ...buckets.map((x) => x.c));
+    const top = niceTop(peak);
+    const approx = how !== "exact";
+    // y scale: 0, the middle (when it is a whole number) and the top, with grid lines.
+    const ticks = [0, top / 2, top].filter((v) => Number.isInteger(v));
+    $("#ex-hist-y").innerHTML = ticks.map((v) => `<span style="bottom:${(100 * v) / top}%">${fmtQty(v)}</span>`).join("");
+    $("#ex-hist-grid").innerHTML = ticks.filter((v) => v > 0).map((v) => `<i style="bottom:${(100 * v) / top}%"></i>`).join("");
+    $("#ex-hist").innerHTML = buckets.map((x) => `<i style="height:${(100 * x.c) / top}%"></i>`).join("");
+    $("#ex-hist").classList.toggle("approx", approx);
+    const mode = how === "granules"
+      ? `<span class="badge" title="Counted from the primary index (mergeTreeIndex): each granule of about 8,192 rows is spread over its time span. Fast on any range; bars are close but not exact.">≈ estimated from granules</span> <a href="#" id="ex-hist-toggle">count exactly</a>`
+      : how === "sample"
+        ? `<span class="badge" title="Counted on a sample of the table (SAMPLE ${fmtNum(SAMPLE_ROWS)}), each row weighted by its sample factor">≈ estimated from a 1/${fmtNum(Math.round(factor))} sample</span> <a href="#" id="ex-hist-toggle">count exactly</a>`
+        : ui.histExact && (histMeta?.granules?.pk.has(timeCol) || histMeta?.sample)
+          ? `exact counts · <a href="#" id="ex-hist-toggle" title="Estimate the histogram from the primary index or a sample when possible (faster on long ranges)">estimate when possible</a>`
+          : "exact counts";
+    $("#ex-hist-axis").innerHTML = `<span>${new Date(start * 1000).toLocaleString()}</span><span>rows per ${fmtSec(step)} · ${mode}</span><span>${new Date(end * 1000).toLocaleString()}</span>`;
+    const tog = $("#ex-hist-toggle");
+    if (tog) tog.onclick = async (e) => {
+      e.preventDefault();
+      ui.histExact = !ui.histExact;
+      tog.textContent = "counting…";
+      try { drawHist(await histogram()); } catch (err) { toast(err.message, true); }
+    };
+    // Hover: the whole column under the pointer counts, not just the bar, so
+    // short bars are easy to hit.
+    const plot = $("#ex-hist-plot"), tip = $("#ex-hist-tip"), bars = $("#ex-hist").children;
+    let on = -1;
+    const hide = () => { tip.hidden = true; if (on >= 0) bars[on]?.classList.remove("on"); on = -1; };
+    plot.onmouseleave = hide;
+    plot.onmousemove = (e) => {
+      const r = plot.getBoundingClientRect();
+      const i = Math.min(n - 1, Math.max(0, Math.floor(((e.clientX - r.left) / r.width) * n)));
+      if (i !== on) {
+        if (on >= 0) bars[on]?.classList.remove("on");
+        bars[i]?.classList.add("on");
+        on = i;
+        const x = buckets[i];
+        tip.innerHTML = `<b>${approx ? "≈ " : ""}${fmtNum(Math.round(x.c))}</b> rows<div class="muted">${esc(fmtBucket(x.b, step))}</div>`;
+      }
+      tip.hidden = false;
+      const w = tip.offsetWidth, px = e.clientX - r.left;
+      tip.style.left = `${Math.min(r.width - w / 2, Math.max(w / 2, px))}px`;
+    };
   };
 
-  // Top values (or numeric stats) of a column or runtime field, for the current filter.
+  // Top values (or numeric stats) of a column or dynamic field, for the current filter.
   const topValues = async (name) => {
     const f = rf.find((x) => x.name === name);
-    // The subquery defines every runtime field, so the WHERE box can use any of them.
+    // The subquery defines every dynamic field, so the WHERE box can use any of them.
     const inner = `SELECT ${ident(name)} AS v FROM (SELECT *${rf.length ? ", " + rfSelect().join(", ") : ""} FROM ${fq(db, t)} WHERE ${whereSQL()})`;
     const body = `<div id="tv" class="loading">Counting…</div>`;
-    modal({ title: `${name}${f ? " (runtime field)" : ""}`, body, wide: true, buttons: [{ label: "Close" }] });
+    modal({ title: `${name}${f ? " (dynamic field)" : ""}`, body, wide: true, buttons: [{ label: "Close" }] });
     try {
       const [tv, st] = await Promise.all([
         sql(`SELECT ifNull(toString(v), '') AS value, count() AS c FROM (${inner} LIMIT 1000000) GROUP BY value ORDER BY c DESC LIMIT 20`),
@@ -2758,13 +2952,13 @@ async function renderExplore(el, query) {
     } catch (e) { $("#tv").className = "err-box"; $("#tv").textContent = e.message; }
   };
 
-  // The runtime field editor: template → expression → preview on 100 rows → save.
+  // The dynamic field editor: template → expression → preview on 100 rows → save.
   const editField = (orig) => {
     const strCols = cols.filter((c) => /String/.test(c.type) && !/^Map/.test(c.type));
     const mapCols = cols.filter((c) => /^Map/.test(c.type));
     const f = orig ? { ...orig } : { name: "", expr: "", type: "", tpl: "regex", src: strCols.find((c) => /body|message|msg|log/i.test(c.name))?.name || strCols[0]?.name || cols[0].name, param: RF_TEMPLATES.regex.def };
-    const p = modal({ title: orig ? `Edit runtime field ${orig.name}` : "New runtime field", wide: true, body: `
-      <p class="muted small">A runtime field is a ClickHouse expression evaluated when you search, like an Elasticsearch runtime field. It is saved in this browser for
+    const p = modal({ title: orig ? `Edit dynamic field ${orig.name}` : "New dynamic field", wide: true, body: `
+      <p class="muted small">A dynamic field is a ClickHouse expression evaluated when you search, like an Elasticsearch runtime field. It is saved with your preferences for
         <b>${esc(db)}.${esc(t)}</b> only: the table is not changed. Use its name in the WHERE box, as a column, or in Top values.</p>
       <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px">
         <div class="form-row"><label>Name</label><input type="text" id="rf-name" value="${esc(f.name)}" placeholder="latency_ms" spellcheck="false"></div>
@@ -2786,7 +2980,7 @@ async function renderExplore(el, query) {
           const name = $("#rf-name").value.trim(), expr = $("#rf-expr").value.trim();
           if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) { toast("Name: letters, digits and _ only, not starting with a digit", true); return false; }
           if (cols.some((c) => c.name === name)) { toast(`${name} is already a column of the table`, true); return false; }
-          if (rf.some((x) => x.name === name && x.name !== orig?.name)) { toast(`There is already a runtime field ${name}`, true); return false; }
+          if (rf.some((x) => x.name === name && x.name !== orig?.name)) { toast(`There is already a dynamic field ${name}`, true); return false; }
           if (!expr) { toast("Expression is empty", true); return false; }
           const nf = { name, expr, type: $("#rf-type").value, tpl: $("#rf-tpl").value, src: $("#rf-src").value, param: $("#rf-param").value };
           rf = orig ? rf.map((x) => (x.name === orig.name ? nf : x)) : [...rf, nf];
@@ -2846,6 +3040,7 @@ async function renderExplore(el, query) {
 
   $("#ex-add").onclick = () => editField(null);
   $("#ex-go").onclick = search;
+  $("#ex-debug").onclick = debugQuery;
   $("#ex-where").onkeydown = (e) => { if (e.key === "Enter") search(); };
   $("#ex-range").onchange = search;
   $("#ex-time").onchange = () => {
@@ -2859,12 +3054,15 @@ async function renderExplore(el, query) {
   $("#ex-limit").onchange = search;
   $("#ex-table").onchange = loadTable;
   $("#ex-table").onkeydown = (e) => { if (e.key === "Enter") loadTable(); };
+  exploreTenantTools();
+  if (await loadViewFromLink(query)) return;
   await loadTable();
 }
 
 // ---------------------------------------------------------------- boot
 
 const PAGES = {
+  fleet: { title: "Fleet", render: renderFleet },
   overview: { title: "Overview", render: renderOverview },
   explore: { title: "Explore", render: renderExplore },
   nodes: { title: "Nodes", render: renderNodes },
@@ -2878,7 +3076,12 @@ const PAGES = {
   querylog: { title: "Query log", render: renderQueryLog },
   console: { title: "SQL console", render: renderConsole },
   backups: { title: "Backups", render: renderBackups },
+  rebalance: { title: "Rebalance shards", render: renderRebalance },
   settings: { title: "Settings", render: renderSettings },
+  dashboards: { title: "Dashboards", render: renderDashboards },
+  alerts: { title: "Alerts", render: renderAlerts },
+  reports: { title: "Reports", render: renderReports },
+  audit: { title: "Audit log", render: renderAudit },
 };
 
 async function boot() {

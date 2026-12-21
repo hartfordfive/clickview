@@ -33,6 +33,12 @@ listen: "127.0.0.1:8080"
 #   allowed_hosts: [clickview.example.com]    # Host names browsers use; default: any
 #                                           # (localhost only when listening on 127.0.0.1)
 #   max_body_mb: 10                         # largest SQL text accepted from the browser
+#   pprof:                                  # Go profiling (/debug/pprof/), off by default
+#     enabled: false
+#     listen: 127.0.0.1:6060                # own listener, no login: loopback only unless
+#     # insecure_allow_remote: true         # you set this (profiles can hold secrets)
+#
+# GET /healthz always answers "ok" (no login, no Host check) for liveness probes.
 
 queries:
   # Default auto-refresh interval of the Running queries page (changeable in the UI).
@@ -60,6 +66,64 @@ metrics:
   # system.metrics / events / asynchronous_metrics are NOT repeated: enable
   # ClickHouse's own <prometheus> endpoint for those (see README).
 
+# ---- Storage ------------------------------------------------------------
+# Where clickview keeps what it saves: alerts and their state, saved views,
+# dashboards, report schedules, each user's preferences (page choices, SQL
+# console tabs and history, Explore's dynamic fields…) and the audit log.
+# Default: JSON files in ./clickview-data. Pick one:
+#
+# storage:
+#   type: file                         # default
+#   dir: ./clickview-data
+#
+# storage:
+#   type: sqlite                       # one database file, no server needed
+#   path: ./clickview-data/clickview.db  # default <dir>/clickview.db
+#
+# storage:
+#   type: postgres                     # tables clickview_records and clickview_audit are created on start
+#   dsn: postgres://clickview:${CLICKVIEW_PG_PASSWORD}@db.example.com:5432/clickview?sslmode=require
+#   # dsn_file: /run/secrets/clickview-pg-dsn   # or read the whole DSN from a file
+#
+# Only one clickview may use a given store: each loads it at startup.
+
+# ---- Tenant features (optional settings) ---------------------------------
+# Alerts, saved views and dashboards, the audit log, scheduled reports and
+# the Fleet page are free and always on. This block only says where alerts
+# and reports are sent (their data goes to storage: above). See docs/TENANT.md.
+#
+# tenant:
+#   public_url: https://clickview.example.com   # links in alerts and reports
+#   audit:
+#     retention_days: 90
+#     log_reads: false                 # true also records SELECTs from the SQL console
+#   smtp:                              # only needed for email channels
+#     host: smtp.example.com
+#     port: 587
+#     username: clickview@example.com
+#     password_file: /run/secrets/smtp-password
+#     from: "clickview <clickview@example.com>"
+#   channels:                          # where alerts and reports can go
+#     - name: ops-slack
+#       type: slack
+#       url: ${SLACK_WEBHOOK_URL}
+#     - name: oncall
+#       type: pagerduty
+#       routing_key: ${PAGERDUTY_ROUTING_KEY}
+#     - name: alertmanager               # alerts only; routed by your Alertmanager config
+#       type: alertmanager
+#       urls:                            # every peer of the cluster; each alert goes to all of them
+#         - http://alertmanager-0:9093     # user:password@ in a URL for basic auth
+#         - http://alertmanager-1:9093
+#         - http://alertmanager-2:9093
+#       labels: { team: data, severity: critical }
+#     - name: dba-team
+#       type: email
+#       to: [dba@example.com]
+#     - name: automation
+#       type: webhook
+#       url: https://hooks.example.com/clickview
+
 clusters:
   - name: prod
     description: Production analytics
@@ -76,6 +140,12 @@ clusters:
     tls:
       ca_file: /etc/clickview/prod-ca.pem
     timeout: 60s
+    # How the Rebalance shards page reaches ONE node directly (copying
+    # schemas and moving parts run on given nodes). {host} is host_name in
+    # system.clusters. Default: the scheme and port of the first url.
+    # node_url: "https://{host}:8443"
+    # node_urls:                         # per node, by host_name or host_name:port
+    #   ch-prod-3: https://ch-prod-3.example.com:8443
 
   - name: reporting
     description: Reporting replica (read-only for safety)

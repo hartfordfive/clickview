@@ -21,6 +21,7 @@ import (
 	"clickview/internal/metrics"
 	"clickview/internal/queries"
 	"clickview/internal/sqlguard"
+	"clickview/internal/tenant"
 	"clickview/internal/topology"
 )
 
@@ -30,19 +31,26 @@ type Server struct {
 	poller  *metrics.Poller
 	topo    *topology.Resolver
 	static  fs.FS
+	tenant  *tenant.Tenant
+	rb      *rebalanceState
 }
 
 // Version is shown in the UI next to the GitHub link. main sets it at startup.
 var Version = "dev"
 
-func New(cfg *config.Config, clients map[string]*ch.Client, poller *metrics.Poller, topo *topology.Resolver, static fs.FS) *Server {
-	return &Server{cfg: cfg, clients: clients, poller: poller, topo: topo, static: static}
+func New(cfg *config.Config, clients map[string]*ch.Client, poller *metrics.Poller, topo *topology.Resolver, static fs.FS, p *tenant.Tenant) *Server {
+	return &Server{cfg: cfg, clients: clients, poller: poller, topo: topo, static: static, tenant: p, rb: newRebalanceState()}
 }
 
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("GET /metrics", promhttp.HandlerFor(s.poller.Registry(), promhttp.HandlerOpts{}))
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "ok\n") })
+	// Liveness probe: no login, no Host check, never cached. GET also answers HEAD.
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		io.WriteString(w, "ok\n")
+	})
 
 	mux.HandleFunc("GET /api/config", s.handleConfig)
 	mux.HandleFunc("GET /api/clusters/{cluster}/topology", s.handleTopology)
@@ -50,6 +58,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/clusters/{cluster}/queries", s.handleQueries)
 	mux.HandleFunc("POST /api/clusters/{cluster}/queries/kill", s.handleKillQuery)
 	mux.HandleFunc("POST /api/clusters/{cluster}/mutations/kill", s.handleKillMutation)
+	s.tenantRoutes(mux)
+	s.prefsRoutes(mux)
+	s.rebalanceRoutes(mux)
 
 	fileServer := http.FileServerFS(s.static)
 	mux.Handle("GET /static/", http.StripPrefix("/static/", fileServer))
@@ -222,6 +233,7 @@ func (s *Server) handleQuery(w http.ResponseWriter, r *http.Request) {
 	u := userFrom(r)
 	if !permitted(u.Role, c.Config().ReadOnly, class) {
 		slog.Warn("audit: refused", "user", u.Name, "role", u.Role, "cluster", c.Name(), "class", class.String(), "sql", head, "remote", clientIP(r))
+		s.audit(r, c.Name(), "sql."+strings.ToLower(class.String()), head, "refused", refused(u, c, class.String()+" statements"))
 		writeErr(w, http.StatusForbidden, refused(u, c, class.String()+" statements")+": "+head)
 		return
 	}
@@ -245,12 +257,16 @@ func (s *Server) handleQuery(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	resp, err := c.Do(r.Context(), req.SQL, o)
+	if err == nil && resp.Status/100 != 2 {
+		err = ch.ErrorFrom(resp)
+	}
+	// The audit log keeps every change, and console reads when
+	// tenant.audit.log_reads is set (never the UI's own page queries).
+	if class != sqlguard.Read || (req.Console && s.cfg.Tenant.Audit.LogReads) {
+		s.audit(r, c.Name(), "sql."+strings.ToLower(class.String()), head, outcomeOf(err), errText(err))
+	}
 	if err != nil {
 		writeCHErr(w, err)
-		return
-	}
-	if resp.Status/100 != 2 {
-		writeCHErr(w, ch.ErrorFrom(resp))
 		return
 	}
 	h := w.Header()
@@ -358,6 +374,7 @@ func (s *Server) handleKillQuery(w http.ResponseWriter, r *http.Request) {
 	res := killResult(rows, onCluster, err)
 	metrics.Kills.WithLabelValues(c.Name(), "query", res).Inc()
 	slog.Info("audit: kill query", "user", u.Name, "role", u.Role, "cluster", c.Name(), "query_id", req.QueryID, "result", res, "remote", clientIP(r))
+	s.audit(r, c.Name(), "query.kill", req.QueryID, res, errText(err))
 	if err != nil {
 		writeCHErr(w, err)
 		return
@@ -393,6 +410,7 @@ func (s *Server) handleKillMutation(w http.ResponseWriter, r *http.Request) {
 	res := killResult(rows, onCluster, err)
 	metrics.Kills.WithLabelValues(c.Name(), "mutation", res).Inc()
 	slog.Info("audit: kill mutation", "user", u.Name, "role", u.Role, "cluster", c.Name(), "table", req.Database+"."+req.Table, "mutation", req.MutationID, "result", res, "remote", clientIP(r))
+	s.audit(r, c.Name(), "mutation.kill", req.Database+"."+req.Table+" "+req.MutationID, res, errText(err))
 	if err != nil {
 		writeCHErr(w, err)
 		return

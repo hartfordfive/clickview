@@ -1,7 +1,11 @@
-# A two-node ClickHouse cluster (1 shard × 2 replicas) plus one ClickHouse
-# Keeper, for trying clickview. See docs/demo-cluster.md.
+# A two-node ClickHouse cluster (2 shards × 1 replica) plus one ClickHouse
+# Keeper and a 3-peer Alertmanager cluster, for trying clickview.
+# See docs/demo-cluster.md.
 #
 #   CLICKHOUSE_PASSWORD=changeme docker compose up -d
+#
+# Alertmanager UI/API on the host: http://localhost:19093, :19094, :19095.
+# ClickStack (HyperDX) UI on http://localhost:8080, OTLP on :4317 / :4318.
 #
 # Data lives on the host under ${CH_DATA} (default /Users/alain/apps/clickhouse/cluster).
 name: ch-lab
@@ -20,6 +24,24 @@ x-clickhouse: &clickhouse
     interval: 5s
     retries: 20
 
+x-alertmanager: &alertmanager
+  image: prom/alertmanager:${AM_VERSION:-v0.35.1}
+  volumes:
+    - ./alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+  healthcheck:
+    test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9093/-/ready"]
+    interval: 5s
+    retries: 20
+
+# Every peer lists all three; a peer ignores its own address.
+x-am-command: &am-command
+  - --config.file=/etc/alertmanager/alertmanager.yml
+  - --storage.path=/alertmanager
+  - --cluster.listen-address=0.0.0.0:9094
+  - --cluster.peer=am1:9094
+  - --cluster.peer=am2:9094
+  - --cluster.peer=am3:9094
+
 services:
   keeper:
     image: clickhouse/clickhouse-server:${CH_VERSION:-26.11.4.11}
@@ -37,9 +59,12 @@ services:
     ports:
       - "8124:8123"   # HTTP (clickview, curl)
       - "9001:9000"   # native protocol (clickhouse client)
+      - "9363:9363"   # Prometheus /metrics, remote /write and /read
     volumes:
       - ./config/cluster.xml:/etc/clickhouse-server/config.d/cluster.xml:ro
       - ./config/node-ch1.xml:/etc/clickhouse-server/config.d/node.xml:ro
+      - ./config/prometheus-timeseries.xml:/etc/clickhouse-server/config.d/prometheus-timeseries.xml:ro
+      - ./config/users-timeseries.xml:/etc/clickhouse-server/users.d/timeseries.xml:ro
       - ${CH_DATA:-/Users/alain/apps/clickhouse/cluster}/ch1/data:/var/lib/clickhouse
       - ${CH_DATA:-/Users/alain/apps/clickhouse/cluster}/ch1/logs:/var/log/clickhouse-server
 
@@ -53,5 +78,151 @@ services:
     volumes:
       - ./config/cluster.xml:/etc/clickhouse-server/config.d/cluster.xml:ro
       - ./config/node-ch2.xml:/etc/clickhouse-server/config.d/node.xml:ro
+      - ./config/prometheus-timeseries.xml:/etc/clickhouse-server/config.d/prometheus-timeseries.xml:ro
+      - ./config/users-timeseries.xml:/etc/clickhouse-server/users.d/timeseries.xml:ro
       - ${CH_DATA:-/Users/alain/apps/clickhouse/cluster}/ch2/data:/var/lib/clickhouse
       - ${CH_DATA:-/Users/alain/apps/clickhouse/cluster}/ch2/logs:/var/log/clickhouse-server
+
+  # A 3-peer Alertmanager cluster. Peers gossip on :9094 inside the network to
+  # share silences and avoid duplicate notifications; clickview posts each
+  # alert to all three (see the "alertmanager" channel in docs/TENANT.md).
+  am1:
+    <<: *alertmanager
+    container_name: ch-lab-am1
+    hostname: am1
+    ports:
+      - "19093:9093"
+    command: *am-command
+
+  am2:
+    <<: *alertmanager
+    container_name: ch-lab-am2
+    hostname: am2
+    ports:
+      - "19094:9093"
+    command: *am-command
+
+  am3:
+    <<: *alertmanager
+    container_name: ch-lab-am3
+    hostname: am3
+    ports:
+      - "19095:9093"
+    command: *am-command
+
+  # ClickStack: HyperDX UI + OTel collectors on the lab cluster.
+  #
+  #   OTLP :4317/:4318 -> clickstack-gateway -> clickstack-otel-1 -> ch1 local tables
+  #                                          -> clickstack-otel-2 -> ch2 local tables
+  #
+  # clickstack-init first creates the schema in ${CLICKSTACK_DATABASE}
+  # (default "clickstack"): ReplicatedMergeTree OTel tables ON CLUSTER, which
+  # each collector writes on its own node only, and read-only *_dist tables
+  # over them, which the UI queries.
+  # Metrics are also remote-written to the Prometheus TimeSeries table
+  # clickstack.metrics_ts on ch1 (PromQL in the UI). Any Prometheus
+  # remote-write client can send there too: http://localhost:9363/write.
+  # UI on http://localhost:8080.
+  clickstack-db:
+    image: mongo:5.0.32-focal
+    container_name: ch-lab-clickstack-db
+    hostname: clickstack-db
+    volumes:
+      - ${CH_DATA:-/Users/alain/apps/clickhouse/cluster}/clickstack/mongo:/data/db
+
+  clickstack-otel-1:
+    <<: &clickstack-otel
+      image: docker.clickhouse.com/clickhouse/clickstack-otel-collector:${CLICKSTACK_VERSION:-2}
+      environment: &clickstack-otel-env
+        CLICKHOUSE_ENDPOINT: tcp://ch1:9000?dial_timeout=10s
+        CLICKHOUSE_USER: default
+        CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-changeme}
+        HYPERDX_OTEL_EXPORTER_CLICKHOUSE_DATABASE: ${CLICKSTACK_DATABASE:-clickstack}
+        HYPERDX_OTEL_EXPORTER_CREATE_LEGACY_SCHEMA: "true"
+        HYPERDX_LOG_LEVEL: info
+        OPAMP_SERVER_URL: http://clickstack-app:4320
+        # Also remote-write metrics to ch1's Prometheus endpoint
+        # (clickstack.metrics_ts, one node: PromQL can't read a sharded
+        # TimeSeries table). ClickHouse authenticates these requests, so the
+        # URL carries the credentials (URL-encode the password if it has
+        # special characters).
+        CLICKHOUSE_PROMETHEUS_METRICS_ENDPOINT: http://default:${CLICKHOUSE_PASSWORD:-changeme}@ch1:9363
+    container_name: ch-lab-clickstack-otel-1
+    hostname: clickstack-otel-1
+    depends_on:
+      ch1: { condition: service_healthy }
+      clickstack-init: { condition: service_completed_successfully }
+
+  clickstack-otel-2:
+    <<: *clickstack-otel
+    container_name: ch-lab-clickstack-otel-2
+    hostname: clickstack-otel-2
+    depends_on:
+      ch2: { condition: service_healthy }
+      clickstack-init: { condition: service_completed_successfully }
+    environment:
+      <<: *clickstack-otel-env
+      CLICKHOUSE_ENDPOINT: tcp://ch2:9000?dial_timeout=10s
+
+  clickstack-gateway:
+    image: otel/opentelemetry-collector-contrib:${OTELCOL_VERSION:-0.142.0}
+    container_name: ch-lab-clickstack-gateway
+    hostname: clickstack-gateway
+    command: ["--config=/etc/otelcol/gateway.yaml"]
+    volumes:
+      - ./clickstack/gateway.yaml:/etc/otelcol/gateway.yaml:ro
+    depends_on: [clickstack-otel-1, clickstack-otel-2]
+    ports:
+      - "4317:4317"     # OTLP gRPC
+      - "4318:4318"     # OTLP HTTP
+      - "13133:13133"   # health check
+
+  clickstack-init:
+    image: clickhouse/clickhouse-server:${CH_VERSION:-26.11.4.11}
+    container_name: ch-lab-clickstack-init
+    entrypoint: ["/clickstack/create-tables.sh"]
+    restart: "no"
+    environment:
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-changeme}
+      CLICKSTACK_DATABASE: ${CLICKSTACK_DATABASE:-clickstack}
+    volumes:
+      - ./clickstack:/clickstack:ro
+    depends_on:
+      ch1: { condition: service_healthy }
+      ch2: { condition: service_healthy }
+
+  clickstack-app:
+    image: docker.clickhouse.com/clickhouse/clickstack:${CLICKSTACK_VERSION:-2}
+    container_name: ch-lab-clickstack-app
+    hostname: clickstack-app
+    depends_on:
+      ch1: { condition: service_healthy }
+      clickstack-db: { condition: service_started }
+      clickstack-gateway: { condition: service_started }
+    ports:
+      - "8080:8080"     # HyperDX UI
+    environment:
+      FRONTEND_URL: http://localhost:8080
+      HYPERDX_APP_URL: http://localhost
+      HYPERDX_APP_PORT: 8080
+      HYPERDX_API_PORT: 8000
+      HYPERDX_LOG_LEVEL: info
+      MONGO_URI: mongodb://clickstack-db:27017/hyperdx
+      SERVER_URL: http://127.0.0.1:8000
+      OPAMP_PORT: 4320
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://clickstack-gateway:4318
+      OTEL_SERVICE_NAME: hdx-oss-app
+      USAGE_STATS_ENABLED: "false"
+      # PromQL (preview): queries clickstack.metrics_ts_dist, and any
+      # Prometheus-compatible connection added in Team Settings.
+      ENABLE_PROMQL: "true"
+      NEXT_PUBLIC_ENABLE_PROMQL: "true"
+      # Seeded into a new team on first sign-up; edit later in the UI.
+      DEFAULT_CONNECTIONS: >-
+        [{"name":"ch-lab","host":"http://ch1:8123","username":"default","password":"${CLICKHOUSE_PASSWORD:-changeme}"}]
+      DEFAULT_SOURCES: >-
+        [{"from":{"databaseName":"${CLICKSTACK_DATABASE:-clickstack}","tableName":"otel_logs_dist"},"kind":"log","timestampValueExpression":"Timestamp","name":"Logs","displayedTimestampValueExpression":"Timestamp","implicitColumnExpression":"Body","serviceNameExpression":"ServiceName","bodyExpression":"Body","eventAttributesExpression":"LogAttributes","resourceAttributesExpression":"ResourceAttributes","defaultTableSelectExpression":"Timestamp,ServiceName,SeverityText,Body","severityTextExpression":"SeverityText","severityNumberExpression":"SeverityNumber","traceIdExpression":"TraceId","spanIdExpression":"SpanId","connection":"ch-lab","traceSourceId":"Traces","metricSourceId":"Metrics"},
+         {"from":{"databaseName":"${CLICKSTACK_DATABASE:-clickstack}","tableName":"otel_traces_dist"},"kind":"trace","timestampValueExpression":"Timestamp","name":"Traces","displayedTimestampValueExpression":"Timestamp","implicitColumnExpression":"SpanName","serviceNameExpression":"ServiceName","eventAttributesExpression":"SpanAttributes","resourceAttributesExpression":"ResourceAttributes","defaultTableSelectExpression":"Timestamp,ServiceName,StatusCode,round(Duration/1e6),SpanName","traceIdExpression":"TraceId","spanIdExpression":"SpanId","durationExpression":"Duration","durationPrecision":9,"parentSpanIdExpression":"ParentSpanId","spanNameExpression":"SpanName","spanKindExpression":"SpanKind","statusCodeExpression":"StatusCode","statusMessageExpression":"StatusMessage","spanEventsValueExpression":"Events","spanLinksValueExpression":"Links","connection":"ch-lab","logSourceId":"Logs","sessionSourceId":"Sessions","metricSourceId":"Metrics"},
+         {"from":{"databaseName":"${CLICKSTACK_DATABASE:-clickstack}","tableName":""},"kind":"metric","timestampValueExpression":"TimeUnix","name":"Metrics","resourceAttributesExpression":"ResourceAttributes","metricTables":{"gauge":"otel_metrics_gauge_dist","histogram":"otel_metrics_histogram_dist","sum":"otel_metrics_sum_dist","summary":"otel_metrics_summary_dist","exponential histogram":"otel_metrics_exponential_histogram_dist"},"connection":"ch-lab","logSourceId":"Logs"},
+         {"from":{"databaseName":"${CLICKSTACK_DATABASE:-clickstack}","tableName":"metrics_ts"},"kind":"promql","name":"Prometheus","timestampValueExpression":"timestamp","promqlBackend":"auto","minAutoGranularity":"30 second","connection":"ch-lab"},
+         {"from":{"databaseName":"${CLICKSTACK_DATABASE:-clickstack}","tableName":"hyperdx_sessions_dist"},"kind":"session","timestampValueExpression":"Timestamp","name":"Sessions","resourceAttributesExpression":"ResourceAttributes","connection":"ch-lab","traceSourceId":"Traces"}]
